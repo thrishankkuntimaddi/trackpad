@@ -42,6 +42,7 @@ class MainActivity : Activity() {
     private fun setKeyboardVisible(visible: Boolean) {
         if (!visible) keyboard.releaseAll()
         keyboard.haptics = settings.haptics
+        keyboard.sounds = settings.keySounds
         keyboard.setMediaKeys(settings.mediaKeys)
         keyboard.visibility = if (visible) View.VISIBLE else View.GONE
         trackpad.compact = visible
@@ -136,6 +137,7 @@ class MainActivity : Activity() {
         trackpad.onToggleKeyboard = { setKeyboardVisible(keyboard.visibility != View.VISIBLE) }
         trackpad.onSystemGestureBlocked = { explainSystemGestures() }
         keyboard.output = HidManager
+        keyboard.onSoundsToggled = { settings.setBoolean("keySounds", it) }
         keyboardButton.setOnClickListener { setKeyboardVisible(keyboard.visibility != View.VISIBLE) }
         findViewById<Button>(R.id.btnPair).setOnClickListener { pairNew() }
         connectButton.setOnClickListener {
@@ -315,11 +317,16 @@ class MainActivity : Activity() {
             R.id.swInvertHorizontal to "invertHorizontalScroll",
             R.id.swMomentum to "momentumScroll",
             R.id.swHaptics to "haptics",
+            R.id.swKeySounds to "keySounds",
             R.id.swShowTouches to "showTouches",
         ).forEach { (id, key) ->
             view.findViewById<CompoundButton>(id).apply {
                 isChecked = settings.getBoolean(key)
-                setOnCheckedChangeListener { _, checked -> settings.setBoolean(key, checked) }
+                setOnCheckedChangeListener { _, checked ->
+                    settings.setBoolean(key, checked)
+                    keyboard.haptics = settings.haptics
+                    keyboard.sounds = settings.keySounds
+                }
             }
         }
 

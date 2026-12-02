@@ -12,6 +12,8 @@ class Settings(context: Context) {
         private set
     var showTouches = true
         private set
+    var keySounds = true
+        private set
 
     /** Names of [KeyboardView.MediaKey]s shown on the keyboard (all by default). */
     var mediaKeys: Set<String>
@@ -34,6 +36,7 @@ class Settings(context: Context) {
         config.momentumScroll = prefs.getBoolean("momentumScroll", true)
         haptics = prefs.getBoolean("haptics", true)
         showTouches = prefs.getBoolean("showTouches", true)
+        keySounds = prefs.getBoolean("keySounds", true)
     }
 
     /** Saved computer type for a host (by Bluetooth address), or null if never chosen. */
@@ -65,6 +68,7 @@ class Settings(context: Context) {
         "momentumScroll" -> config.momentumScroll
         "haptics" -> haptics
         "showTouches" -> showTouches
+        "keySounds" -> keySounds
         else -> false
     }
 }

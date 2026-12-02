@@ -34,6 +34,7 @@
     <string name="invert_horizontal">Invert horizontal scroll</string>
     <string name="momentum">Momentum (inertial) scrolling</string>
     <string name="haptics">Haptic feedback</string>
+    <string name="key_sounds">Keyboard click sounds (🔔 key)</string>
     <string name="show_touches">Show finger glow</string>
     <string name="channel_name">Trackpad connection</string>
     <string name="notif_title">Trackpad active</string>

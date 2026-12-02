@@ -5,6 +5,11 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
+import android.media.AudioManager
+import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.util.AttributeSet
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -42,6 +47,8 @@ class KeyboardView @JvmOverloads constructor(
         val small: Boolean = false,
         /** Consumer Page usage for media/system keys (sent instead of [usage]). */
         val consumer: Int = 0,
+        /** App-only key that toggles key-click sounds; never sent to the computer. */
+        val soundToggle: Boolean = false,
     ) {
         val rect = RectF()
     }
@@ -49,7 +56,22 @@ class KeyboardView @JvmOverloads constructor(
     private class Row(val height: Float, val keys: List<Key>)
 
     var output: KeyboardOutput? = null
+    /** Vibrate on each key press (uses the motor directly, so it works even if system touch feedback is off). */
     var haptics = true
+    /** Play a key-click sound on each key press. */
+    var sounds = true
+        set(value) { field = value; invalidate() }
+    /** Called when the on-keyboard 🔔/🔕 key is tapped, so the choice can be saved. */
+    var onSoundsToggled: ((Boolean) -> Unit)? = null
+
+    private val audio = context.getSystemService(AudioManager::class.java)
+    private val vibrator: Vibrator? = (
+        if (Build.VERSION.SDK_INT >= 31) context.getSystemService(VibratorManager::class.java)?.defaultVibrator
+        else @Suppress("DEPRECATION") context.getSystemService(Vibrator::class.java)
+    )?.takeIf { it.hasVibrator() }
+    private val tick: VibrationEffect =
+        if (Build.VERSION.SDK_INT >= 29) VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK)
+        else VibrationEffect.createOneShot(18, VibrationEffect.DEFAULT_AMPLITUDE)
 
     private val density = resources.displayMetrics.density
     private var hostOs = HostOs.MAC
@@ -149,7 +171,8 @@ class KeyboardView @JvmOverloads constructor(
                 else -> keyPaint
             }
             canvas.drawRoundRect(k.rect, r, r, paint)
-            val label = if (shiftOn && k.shifted != null) k.shifted
+            val label = if (k.soundToggle) (if (sounds) "🔔" else "🔕")
+            else if (shiftOn && k.shifted != null) k.shifted
             else if ((shiftOn != capsOn) && k.label.length == 1 && k.label[0].isLetter()) k.label.uppercase()
             else k.label
             textPaint.textSize = (if (k.small || label.length > 2) 13f else 20f) * density
@@ -170,8 +193,15 @@ class KeyboardView @JvmOverloads constructor(
                 val i = event.actionIndex
                 val key = keyAt(event.getX(i), event.getY(i)) ?: return true
                 down[event.getPointerId(i)] = key
+                if (key.soundToggle) {
+                    sounds = !sounds
+                    onSoundsToggled?.invoke(sounds)
+                    feedback(key)
+                    invalidate()
+                    return true
+                }
                 if (key.consumer != 0) {
-                    if (haptics) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    feedback(key)
                     output?.consumerKey(key.consumer)
                     invalidate()
                     return true
@@ -180,12 +210,16 @@ class KeyboardView @JvmOverloads constructor(
                     // Any modifier currently held is now being used as a chord.
                     down.values.filter { it.modifier != 0 }.forEach { modifierUsed.add(it) }
                 }
-                if (haptics) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                feedback(key)
                 send()
             }
 
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
                 val key = down.remove(event.getPointerId(event.actionIndex)) ?: return true
+                if (key.soundToggle) {
+                    invalidate()
+                    return true
+                }
                 if (key.consumer != 0) {
                     if (down.values.none { it.consumer != 0 }) output?.consumerKey(0)
                     invalidate()
@@ -210,6 +244,24 @@ class KeyboardView @JvmOverloads constructor(
         return true
     }
 
+    /** Vibration + click for a key press, each according to its own setting. */
+    private fun feedback(key: Key) {
+        if (haptics) {
+            if (vibrator != null) vibrator.vibrate(tick)
+            else performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        }
+        if (sounds) {
+            val fx = when (key.usage) {
+                0x2C -> AudioManager.FX_KEYPRESS_SPACEBAR
+                0x2A -> AudioManager.FX_KEYPRESS_DELETE
+                0x28 -> AudioManager.FX_KEYPRESS_RETURN
+                else -> AudioManager.FX_KEYPRESS_STANDARD
+            }
+            // The volume overload plays even when the system "touch sounds" setting is off.
+            audio?.playSoundEffect(fx, -1f)
+        }
+    }
+
     /** Lift every key (e.g. when the keyboard is hidden). */
     fun releaseAll() {
         if (down.values.any { it.consumer != 0 }) output?.consumerKey(0)
@@ -227,7 +279,7 @@ class KeyboardView @JvmOverloads constructor(
     }
 
     private fun send() {
-        val keys = down.values.filter { it.modifier == 0 && it.consumer == 0 }.map { it.usage }.distinct().take(6).toIntArray()
+        val keys = down.values.filter { it.modifier == 0 && it.consumer == 0 && !it.soundToggle }.map { it.usage }.distinct().take(6).toIntArray()
         output?.keyboardState(currentModifiers(), keys)
     }
 
@@ -276,14 +328,15 @@ class KeyboardView @JvmOverloads constructor(
     private fun buildLayout(os: HostOs): List<Row> {
         fun k(label: String, usage: Int, shifted: String? = null, w: Float = 1f) = Key(label, usage, w, shifted)
         fun letters(s: String) = s.map { c -> Key(c.toString(), 0x04 + (c - 'a'), 1f) }
-        val fRowKeyW = (UNITS_PER_ROW - 1.5f) / 12f
+        val fRowKeyW = (UNITS_PER_ROW - 2.5f) / 12f
         val shownMedia = MediaKey.entries.filter { it.name in mediaKeys }
         val mediaRow = if (shownMedia.isEmpty()) emptyList() else listOf(Row(0.6f, shownMedia.map {
             Key(it.label, 0, UNITS_PER_ROW / shownMedia.size, small = true, consumer = it.usage)
         }))
         return mediaRow + listOf(
             Row(0.6f, listOf(Key("esc", 0x29, 1.5f, small = true)) +
-                (1..12).map { Key("F$it", 0x39 + it, fRowKeyW, small = true) }),
+                (1..12).map { Key("F$it", 0x39 + it, fRowKeyW, small = true) } +
+                Key("🔔", 0, 1f, small = true, soundToggle = true)),
             Row(1f, listOf(
                 k("`", 0x35, "~"), k("1", 0x1E, "!"), k("2", 0x1F, "@"), k("3", 0x20, "#"),
                 k("4", 0x21, "$"), k("5", 0x22, "%"), k("6", 0x23, "^"), k("7", 0x24, "&"),
