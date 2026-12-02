@@ -55,6 +55,8 @@ object HidManager : TrackpadOutput {
     private var adapter: BluetoothAdapter? = null
     @Volatile private var hid: BluetoothHidDevice? = null
     private var proxyRequested = false
+    @Volatile private var registered = false
+    @Volatile private var registering = false
 
     @Volatile var host: BluetoothDevice? = null
         private set
@@ -101,7 +103,12 @@ object HidManager : TrackpadOutput {
             setState(State.OFF, "Bluetooth is off")
             return
         }
-        if (proxyRequested) return
+        if (proxyRequested) {
+            // Android unregisters HID apps that drop to the background; re-register if so.
+            val h = hid
+            if (h != null && !registered && !registering) register(h)
+            return
+        }
         proxyRequested = true
         setState(State.STARTING, "Starting Bluetooth trackpad…")
         val ok = a.getProfileProxy(appContext, profileListener, BluetoothProfile.HID_DEVICE)
@@ -123,6 +130,8 @@ object HidManager : TrackpadOutput {
         h?.let { adapter?.closeProfileProxy(BluetoothProfile.HID_DEVICE, it) }
         hid = null
         host = null
+        registered = false
+        registering = false
         proxyRequested = false
         setState(State.OFF, "Stopped")
     }
@@ -180,6 +189,21 @@ object HidManager : TrackpadOutput {
             if (profile != BluetoothProfile.HID_DEVICE) return
             val h = proxy as BluetoothHidDevice
             hid = h
+            register(h)
+        }
+
+        override fun onServiceDisconnected(profile: Int) {
+            if (profile != BluetoothProfile.HID_DEVICE) return
+            hid = null
+            host = null
+            registered = false
+            registering = false
+            proxyRequested = false
+            setState(State.OFF, "Bluetooth HID service stopped")
+        }
+    }
+
+    private fun register(h: BluetoothHidDevice) {
             val sdp = BluetoothHidDeviceAppSdpSettings(
                 "Pad Trackpad",
                 "Multi-touch Bluetooth trackpad",
@@ -191,30 +215,27 @@ object HidManager : TrackpadOutput {
                 BluetoothHidDeviceAppQosSettings.SERVICE_BEST_EFFORT,
                 800, 9, 0, 11250, BluetoothHidDeviceAppQosSettings.MAX,
             )
+            setState(State.STARTING, "Starting Bluetooth trackpad…")
+            registering = true
             try {
                 if (!h.registerApp(sdp, null, qos, callbackExecutor, hidCallback)) {
+                    registering = false
                     setState(State.OFF, "Couldn't register the trackpad (is another HID app active?)")
                 }
             } catch (e: SecurityException) {
+                registering = false
                 setState(State.OFF, "Bluetooth permission missing")
             }
-        }
-
-        override fun onServiceDisconnected(profile: Int) {
-            if (profile != BluetoothProfile.HID_DEVICE) return
-            hid = null
-            host = null
-            proxyRequested = false
-            setState(State.OFF, "Bluetooth HID service stopped")
-        }
     }
 
     private val hidCallback = object : BluetoothHidDevice.Callback() {
         override fun onAppStatusChanged(pluggedDevice: BluetoothDevice?, registered: Boolean) {
             Log.i(TAG, "appStatus registered=$registered plugged=$pluggedDevice")
+            this@HidManager.registered = registered
+            registering = false
             if (!registered) {
                 host = null
-                setState(State.OFF, "Trackpad not registered")
+                setState(State.OFF, "Trackpad stopped — reopen the app to restart")
                 return
             }
             setState(State.READY, "Ready — pair from your Mac, or tap Connect")

@@ -52,6 +52,10 @@ scroll, momentum, haptics, finger glow.
 
 Next time, open the app and it reconnects to the last Mac automatically. You can also tap **Connect**.
 
+While the trackpad is active, the app shows a "Trackpad active" notification. Android 13+ disconnects Bluetooth HID
+apps that go to the background, and that notification keeps the connection alive when the screen turns off or you
+switch apps. Tap **Stop** on the notification to shut the trackpad down.
+
 > **Already paired the tablet with the Mac before?** Remove the pairing on both sides first ("Forget This Device"),
 > then pair again. Otherwise the Mac won't see the tablet's trackpad (HID) service.
 

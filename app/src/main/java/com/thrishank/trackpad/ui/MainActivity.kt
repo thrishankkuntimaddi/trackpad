@@ -22,6 +22,7 @@ import android.widget.TextView
 import com.thrishank.trackpad.R
 import com.thrishank.trackpad.hid.HidManager
 import com.thrishank.trackpad.hid.safeName
+import com.thrishank.trackpad.service.TrackpadService
 
 @SuppressLint("MissingPermission")
 class MainActivity : Activity() {
@@ -30,6 +31,7 @@ class MainActivity : Activity() {
     private lateinit var statusText: TextView
     private lateinit var statusDot: View
     private lateinit var connectButton: Button
+    private var askedNotifications = false
 
     private val hidListener = HidManager.Listener { state, _, message ->
         statusText.text = message
@@ -74,7 +76,6 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         HidManager.removeListener(hidListener)
-        if (isFinishing) HidManager.stop()
         super.onDestroy()
     }
 
@@ -82,7 +83,9 @@ class MainActivity : Activity() {
 
     private fun missingPermissions(): Array<String> {
         if (Build.VERSION.SDK_INT < 31) return emptyArray()
-        return arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_ADVERTISE)
+        val perms = mutableListOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_ADVERTISE)
+        if (Build.VERSION.SDK_INT >= 33 && !askedNotifications) perms += Manifest.permission.POST_NOTIFICATIONS
+        return perms
             .filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
             .toTypedArray()
     }
@@ -98,13 +101,15 @@ class MainActivity : Activity() {
             startActivity(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
             return
         }
+        TrackpadService.start(this)
         HidManager.start(this)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode != REQ_PERMS) return
-        if (grantResults.all { it == PackageManager.PERMISSION_GRANTED }) {
+        askedNotifications = true // optional: the trackpad works without the notification
+        if (missingPermissions().isEmpty()) {
             ensureBluetoothAndStart()
         } else {
             statusText.text = getString(R.string.perm_denied)
