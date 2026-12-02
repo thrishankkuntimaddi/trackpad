@@ -30,7 +30,7 @@ Bluetooth mouse + keyboard, so **you don't install anything on the Mac**.
 accessibility option does, and each swipe gesture moves up one finger (the 3-finger swipes need 4 fingers,
 the 4-finger swipes need 5).
 
-Settings: pointer speed, scroll speed, tap to click, tap to drag, three-finger drag, invert vertical and horizontal
+Settings: pointer DPI, scroll speed, tap to click, tap to drag, three-finger drag, invert vertical and horizontal
 scroll, momentum, haptics, finger glow.
 
 ## Install
@@ -60,8 +60,10 @@ switch apps. Tap **Stop** on the notification to shut the trackpad down.
 > then pair again. Otherwise the Mac won't see the tablet's trackpad (HID) service.
 
 ### macOS tips
-- Pointer feel: the Mac applies its own mouse acceleration. Use **System Settings → Mouse → Tracking speed** together
-  with the in-app pointer speed.
+- **Pointer DPI** (in-app setting, 200–3200, default 600): the number of pointer steps sent for each physical inch your
+  finger moves. It's measured from the screen's real pixel density (the Pad 5 is ~276 px/inch), so it works like a
+  mouse's DPI: higher means a faster cursor. macOS tunes its acceleration for ~400 DPI mice. Fine-tune with
+  **System Settings → Mouse → Tracking speed**.
 - If 3-finger swipes switch desktops in the wrong direction or do nothing, check **System Settings → Keyboard →
   Keyboard Shortcuts → Mission Control**. The ⌃←/⌃→/⌃↑/⌃↓ shortcuts must be enabled.
 - If Show Desktop doesn't work, enable F11 under the same Mission Control shortcuts.

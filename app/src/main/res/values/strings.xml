@@ -12,7 +12,8 @@
     <string name="pair_title">Pair with your Mac</string>
     <string name="pair_steps">1. Allow this tablet to be discoverable.\n\n2. On your Mac open System Settings → Bluetooth.\n\n3. Under \"Nearby Devices\", click Connect next to \"%1$s\".\n\n4. Confirm the pairing code on both screens.\n\nIf the Mac was already paired with this tablet before, remove it on both sides first (\"Forget This Device\") so the Mac sees it as a trackpad.</string>
     <string name="perm_denied">Bluetooth permission is required. Grant it in Settings → Apps → Trackpad.</string>
-    <string name="pointer_speed">Pointer speed</string>
+    <string name="pointer_speed">Pointer DPI</string>
+    <string name="dpi_hint">Counts sent per inch your finger moves. Higher = faster cursor. macOS is tuned for ~400 DPI mice; 600 is a good start.</string>
     <string name="scroll_speed">Scroll speed</string>
     <string name="tap_to_click">Tap to click</string>
     <string name="tap_to_drag">Tap, then drag to drag items</string>

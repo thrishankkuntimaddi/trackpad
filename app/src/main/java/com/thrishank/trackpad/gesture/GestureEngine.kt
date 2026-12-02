@@ -18,7 +18,8 @@ interface Scheduler {
 
 /** User-tunable behaviour. Read on every event, so changes apply live. */
 class TrackpadConfig {
-    var pointerSpeed = 1.0f
+    /** Pointer counts sent per physical inch of finger travel (like a mouse's DPI). */
+    var pointerDpi = 600f
     var scrollSpeed = 1.0f
     var invertScroll = false
     var invertHorizontalScroll = false
@@ -87,6 +88,8 @@ class GestureEngine(
     private val config: TrackpadConfig,
     private val density: Float,
     private val scheduler: Scheduler,
+    /** Physical screen pixels per inch; used to make [TrackpadConfig.pointerDpi] real DPI. */
+    private val pixelsPerInch: Float = density * 160f,
     private val listener: GestureListener = GestureListener { _, _ -> },
 ) {
     private enum class Mode { NONE, MOVE, DRAG, SCROLL, PINCH, NAV_DONE, APP_SWITCH, MULTI_DRAG, LIFTING }
@@ -350,7 +353,7 @@ class GestureEngine(
 
     private fun pointer(dx: Float, dy: Float) {
         if (dx == 0f && dy == 0f) return
-        val k = config.pointerSpeed / density * POINTER_GAIN
+        val k = config.pointerDpi / pixelsPerInch
         out.move(dx * k, dy * k)
     }
 
@@ -489,7 +492,6 @@ class GestureEngine(
         const val SWIPE_DP = 60f
         const val APP_SWITCH_STEP_DP = 80f
         const val SCROLL_DP_PER_TICK = 14f
-        const val POINTER_GAIN = 1.0f
         const val PINCH_SLOP_FACTOR = 1.5f
         const val AXIS_LOCK_RATIO = 2f
         const val ZOOM_STEP = 1.25f

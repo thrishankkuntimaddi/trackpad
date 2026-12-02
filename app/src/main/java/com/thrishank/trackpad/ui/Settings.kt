@@ -18,7 +18,7 @@ class Settings(context: Context) {
     }
 
     private fun load() {
-        config.pointerSpeed = prefs.getFloat("pointerSpeed", 1.0f)
+        config.pointerDpi = prefs.getFloat("pointerDpi", 600f)
         config.scrollSpeed = prefs.getFloat("scrollSpeed", 1.0f)
         config.invertScroll = prefs.getBoolean("invertScroll", false)
         config.invertHorizontalScroll = prefs.getBoolean("invertHorizontalScroll", false)

@@ -161,16 +161,19 @@ class MainActivity : Activity() {
     private fun showSettings() {
         val view = layoutInflater.inflate(R.layout.dialog_settings, null)
 
-        fun slider(id: Int, valueId: Int, key: String, current: Float) {
+        fun slider(
+            id: Int, valueId: Int, key: String, current: Float,
+            min: Float, max: Float, step: Float, format: (Float) -> String,
+        ) {
             val bar = view.findViewById<SeekBar>(id)
             val value = view.findViewById<TextView>(valueId)
-            // 0..100 maps to 0.25x .. 3.0x
-            bar.progress = ((current - 0.25f) / 2.75f * 100).toInt().coerceIn(0, 100)
-            value.text = "%.2f×".format(current)
+            bar.max = ((max - min) / step).toInt()
+            bar.progress = ((current - min) / step).toInt().coerceIn(0, bar.max)
+            value.text = format(current)
             bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar, p: Int, fromUser: Boolean) {
-                    val v = 0.25f + p / 100f * 2.75f
-                    value.text = "%.2f×".format(v)
+                    val v = min + p * step
+                    value.text = format(v)
                     if (fromUser) settings.setFloat(key, v)
                 }
 
@@ -178,8 +181,10 @@ class MainActivity : Activity() {
                 override fun onStopTrackingTouch(sb: SeekBar) = Unit
             })
         }
-        slider(R.id.pointerSpeed, R.id.pointerSpeedValue, "pointerSpeed", settings.config.pointerSpeed)
-        slider(R.id.scrollSpeed, R.id.scrollSpeedValue, "scrollSpeed", settings.config.scrollSpeed)
+        slider(R.id.pointerSpeed, R.id.pointerSpeedValue, "pointerDpi", settings.config.pointerDpi,
+            min = 200f, max = 3200f, step = 50f) { "%.0f DPI".format(it) }
+        slider(R.id.scrollSpeed, R.id.scrollSpeedValue, "scrollSpeed", settings.config.scrollSpeed,
+            min = 0.25f, max = 3f, step = 0.05f) { "%.2f×".format(it) }
 
         mapOf(
             R.id.swTapToClick to "tapToClick",

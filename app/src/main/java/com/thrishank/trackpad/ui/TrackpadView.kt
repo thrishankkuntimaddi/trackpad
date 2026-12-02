@@ -68,7 +68,7 @@ class TrackpadView @JvmOverloads constructor(
 
     fun attach(output: TrackpadOutput, settings: Settings) {
         this.settings = settings
-        engine = GestureEngine(output, settings.config, density, scheduler) { text, haptic ->
+        engine = GestureEngine(output, settings.config, density, scheduler, physicalPpi()) { text, haptic ->
             label = text
             labelTime = SystemClock.uptimeMillis()
             if (haptic && settings.haptics) {
@@ -79,6 +79,13 @@ class TrackpadView @JvmOverloads constructor(
             }
             invalidate()
         }
+    }
+
+    /** Real screen pixels per inch (Pad 5: ~276). Falls back to the density bucket if the panel reports nonsense. */
+    private fun physicalPpi(): Float {
+        val m = resources.displayMetrics
+        val ppi = (m.xdpi + m.ydpi) / 2f
+        return if (ppi in 80f..900f) ppi else m.densityDpi.toFloat()
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
