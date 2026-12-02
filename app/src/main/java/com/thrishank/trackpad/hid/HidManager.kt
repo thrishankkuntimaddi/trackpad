@@ -46,7 +46,8 @@ object HidManager : TrackpadOutput, com.thrishank.trackpad.ui.KeyboardOutput {
     private const val MIN_REPORT_INTERVAL_MS = 8L
 
     private val main = Handler(Looper.getMainLooper())
-    private val txThread = HandlerThread("hid-tx").apply { start() }
+    // High priority so reports never wait behind UI/GC work.
+    private val txThread = HandlerThread("hid-tx", android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY).apply { start() }
     private val tx = Handler(txThread.looper)
     private val callbackExecutor = Executors.newSingleThreadExecutor()
     private val listeners = CopyOnWriteArraySet<Listener>()
@@ -240,7 +241,7 @@ object HidManager : TrackpadOutput, com.thrishank.trackpad.ui.KeyboardOutput {
                 setState(State.OFF, "Trackpad stopped — reopen the app to restart")
                 return
             }
-            setState(State.READY, "Ready — pair from your Mac, or tap Connect")
+            setState(State.READY, "Ready — pair from your computer, or tap Connect")
             val target = pluggedDevice ?: lastHost()
             if (target != null && host == null) connect(target)
         }

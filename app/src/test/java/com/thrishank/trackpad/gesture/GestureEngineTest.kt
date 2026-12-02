@@ -72,6 +72,7 @@ class GestureEngineTest {
 
     @Test
     fun singleTapClicksAfterDragWindow() {
+        config.tapToDrag = true
         tap()
         assertTrue(out.events.isEmpty())
         clock.advance(GestureEngine.TAP_DRAG_WINDOW_MS + 1)
@@ -100,6 +101,7 @@ class GestureEngineTest {
 
     @Test
     fun tapThenDragHoldsButton() {
+        config.tapToDrag = true
         tap()
         clock.advance(80)
         frame(100f to 100f)
@@ -301,6 +303,70 @@ class GestureEngineTest {
         clock.advance(1000)
         assertEquals(1, toggles)
         assertTrue(out.events.isEmpty())
+    }
+
+    @Test
+    fun singleTapIsInstantByDefault() {
+        tap()
+        assertEquals(listOf("click1"), out.events)
+    }
+
+    @Test
+    fun pointerHasNoDeadZone() {
+        frame(100f to 100f)
+        clock.advance(16); frame(103f to 100f) // well under the tap slop
+        assertTrue(out.moveX > 0)
+    }
+
+    private fun swipe3Up() {
+        frame(100f to 400f, 150f to 400f, 200f to 400f)
+        for (i in 1..8) { clock.advance(16); frame(100f to 400f - i * 20, 150f to 400f - i * 20, 200f to 400f - i * 20) }
+        lift()
+    }
+
+    @Test
+    fun windowsThreeFingerUpIsTaskView() {
+        config.host = HostProfile.WINDOWS
+        swipe3Up()
+        assertEquals(listOf("key${Mods.CMD}:${Keys.TAB}"), out.events)
+    }
+
+    @Test
+    fun windowsThreeFingerSideUsesAltTab() {
+        config.host = HostProfile.WINDOWS
+        frame(400f to 100f, 400f to 150f, 400f to 200f)
+        for (i in 1..8) { clock.advance(16); frame(400f + i * 20 to 100f, 400f + i * 20 to 150f, 400f + i * 20 to 200f) }
+        lift()
+        assertEquals("hold${Mods.ALT}", out.events.first())
+        assertEquals("release", out.events.last())
+    }
+
+    @Test
+    fun windowsScrollIsReversedForNaturalFeel() {
+        config.host = HostProfile.WINDOWS
+        config.momentumScroll = false
+        frame(100f to 400f, 160f to 400f)
+        for (i in 1..10) { clock.advance(16); frame(100f to 400f - i * 20, 160f to 400f - i * 20) }
+        lift()
+        assertTrue("finger up => wheel down on Windows", out.wheel < -5)
+    }
+
+    @Test
+    fun windowsPinchUsesCtrl() {
+        config.host = HostProfile.WINDOWS
+        frame(200f to 200f, 260f to 200f)
+        for (i in 1..10) { clock.advance(16); frame(200f - i * 15 to 200f, 260f + i * 15 to 200f) }
+        lift()
+        assertTrue(out.events.isNotEmpty())
+        assertTrue(out.events.all { it == "key${Mods.CTRL}:${Keys.EQUAL}" })
+    }
+
+    @Test
+    fun hostGuessFromName() {
+        assertEquals(HostOs.MAC, HostProfile.guess("Thrishank's MacBook Air"))
+        assertEquals(HostOs.WINDOWS, HostProfile.guess("DESKTOP-7K2Q9"))
+        assertEquals(HostOs.IPAD, HostProfile.guess("My iPad"))
+        assertEquals(null, HostProfile.guess("workstation"))
     }
 
     @Test

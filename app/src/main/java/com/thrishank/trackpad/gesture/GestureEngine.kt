@@ -24,9 +24,13 @@ class TrackpadConfig {
     var invertScroll = false
     var invertHorizontalScroll = false
     var tapToClick = true
-    var tapToDrag = true
+    /** Off by default: when on, single clicks wait ~180 ms to see if a drag follows. */
+    var tapToDrag = false
     var threeFingerDrag = false
     var momentumScroll = true
+
+    /** Which computer we're controlling; decides shortcuts and scroll direction. */
+    var host: HostProfile = HostProfile.MAC
 }
 
 /** HID mouse buttons. */
@@ -47,7 +51,13 @@ object Mods {
 /** HID keyboard usage codes (page 0x07) used by gestures. */
 object Keys {
     const val TAB = 0x2B
+    const val A = 0x04
+    const val D = 0x07
+    const val H = 0x0B
+    const val S = 0x16
     const val ONE = 0x1E
+    const val LEFT_BRACKET = 0x2F
+    const val RIGHT_BRACKET = 0x30
     const val SPACE = 0x2C
     const val MINUS = 0x2D
     const val EQUAL = 0x2E
@@ -204,7 +214,7 @@ class GestureEngine(
         }
 
         when (mode) {
-            Mode.NONE -> classify(touches)
+            Mode.NONE -> classify(touches, dx, dy)
             Mode.MOVE, Mode.DRAG, Mode.MULTI_DRAG -> pointer(dx, dy)
             Mode.SCROLL -> scroll(dx, dy, time)
             Mode.PINCH -> pinch(touches)
@@ -370,7 +380,7 @@ class GestureEngine(
 
     // ---------------------------------------------------------------- classification
 
-    private fun classify(touches: List<Touch>) {
+    private fun classify(touches: List<Touch>, dx: Float, dy: Float) {
         var cx = 0f
         var cy = 0f
         touches.forEach { cx += it.x; cy += it.y }
@@ -382,18 +392,24 @@ class GestureEngine(
         val n = touches.size
 
         when {
-            n == 1 -> if (moved > slop) {
-                everMoved = true
-                if (tapDragCandidate && config.tapToDrag) {
+            n == 1 -> if (tapDragCandidate && config.tapToDrag) {
+                if (moved > slop) {
+                    everMoved = true
                     tapDragCandidate = false // the pending click becomes the press
                     mode = Mode.DRAG
                     out.buttonDown(Buttons.LEFT)
                     listener.onGesture("Drag", true)
-                } else {
+                    pointer(mx, my)
+                }
+            } else {
+                // Zero dead-zone: the cursor follows from the very first pixel. A tiny
+                // wobble still counts as a tap because we only commit to MOVE past slop.
+                pointer(dx, dy)
+                if (moved > slop) {
+                    everMoved = true
                     flushCandidate()
                     mode = Mode.MOVE
                 }
-                pointer(mx, my)
             }
 
             n == 2 -> {
@@ -441,14 +457,7 @@ class GestureEngine(
                     everMoved = true
                     flushCandidate()
                     mode = Mode.NAV_DONE
-                    if (ratio > 1f) {
-                        out.key(0, Keys.F11)
-                        listener.onGesture("Show Desktop", true)
-                    } else {
-                        out.key(Mods.CMD, Keys.SPACE)
-                        scheduler.postDelayed(APPS_VIEW_DELAY_MS) { out.key(Mods.CMD, Keys.ONE) }
-                        listener.onGesture("Apps", true)
-                    }
+                    perform(if (ratio > 1f) config.host.handSpread else config.host.handPinch, mx)
                 } else if (moved > swipeDistance) {
                     everMoved = true
                     flushCandidate()
@@ -461,27 +470,37 @@ class GestureEngine(
 
     private fun swipe(level: Int, mx: Float, my: Float) {
         val horizontal = abs(mx) > abs(my)
+        val map = if (level <= 3) config.host.threeFinger else config.host.fourFinger
+        val action = when {
+            horizontal && mx < 0 -> map.left
+            horizontal -> map.right
+            my < 0 -> map.up
+            else -> map.down
+        }
         mode = Mode.NAV_DONE
-        if (level <= 3) {
-            when {
-                horizontal && mx < 0 -> { out.key(Mods.CTRL, Keys.RIGHT); listener.onGesture("Next desktop →", true) }
-                horizontal -> { out.key(Mods.CTRL, Keys.LEFT); listener.onGesture("← Previous desktop", true) }
-                my < 0 -> { out.key(Mods.CTRL, Keys.UP); listener.onGesture("Mission Control", true) }
-                else -> { out.key(Mods.CTRL, Keys.DOWN); listener.onGesture("App Exposé", true) }
+        perform(action, mx)
+    }
+
+    /** Runs a host action; [dx] picks the initial direction for the app switcher. */
+    private fun perform(action: HostAction, dx: Float) {
+        val host = config.host
+        when (action) {
+            HostAction.NONE -> return
+            HostAction.APP_SWITCHER -> {
+                mode = Mode.APP_SWITCH
+                appSwitchAcc = 0f
+                out.holdModifiers(host.appSwitchModifier)
+                out.key(if (dx >= 0) 0 else Mods.SHIFT, Keys.TAB)
             }
-        } else {
-            when {
-                horizontal -> {
-                    mode = Mode.APP_SWITCH
-                    appSwitchAcc = 0f
-                    out.holdModifiers(Mods.CMD)
-                    out.key(if (mx > 0) 0 else Mods.SHIFT, Keys.TAB)
-                    listener.onGesture("App Switcher", true)
+            else -> for (stroke in host.strokes(action)) {
+                if (stroke.delayMs > 0) {
+                    scheduler.postDelayed(stroke.delayMs) { out.key(stroke.mods, stroke.key) }
+                } else {
+                    out.key(stroke.mods, stroke.key)
                 }
-                my > 0 -> { out.key(0, Keys.F11); listener.onGesture("Show Desktop", true) }
-                else -> { out.key(Mods.CMD, Keys.SPACE); listener.onGesture("Spotlight", true) }
             }
         }
+        listener.onGesture(host.label(action), true)
     }
 
     // ---------------------------------------------------------------- continuous gestures
@@ -494,8 +513,11 @@ class GestureEngine(
 
     private fun scroll(dx: Float, dy: Float, time: Long) {
         val k = config.scrollSpeed / (density * SCROLL_DP_PER_TICK)
-        var v = -dy * k * (if (config.invertScroll) -1 else 1)
-        var h = dx * k * (if (config.invertHorizontalScroll) -1 else 1)
+        // Content follows the fingers ("natural"). Hosts that don't reverse the wheel
+        // themselves (Windows, Linux, Android) need the opposite wheel direction.
+        val base = if (config.host.hostNaturalScroll) 1 else -1
+        var v = -dy * k * base * (if (config.invertScroll) -1 else 1)
+        var h = dx * k * base * (if (config.invertHorizontalScroll) -1 else 1)
         when (scrollAxis) {
             Axis.VERTICAL -> h = 0f
             Axis.HORIZONTAL -> v = 0f
@@ -540,11 +562,11 @@ class GestureEngine(
         touches.forEach { cx += it.x; cy += it.y }
         val s = spread(touches, cx / touches.size, cy / touches.size)
         if (s > lastZoomSpread * ZOOM_STEP) {
-            out.key(Mods.CMD, Keys.EQUAL)
+            out.key(config.host.zoomModifier, Keys.EQUAL)
             lastZoomSpread = s
             listener.onGesture("Zoom in", true)
         } else if (s < lastZoomSpread / ZOOM_STEP) {
-            out.key(Mods.CMD, Keys.MINUS)
+            out.key(config.host.zoomModifier, Keys.MINUS)
             lastZoomSpread = s
             listener.onGesture("Zoom out", true)
         }
@@ -633,7 +655,6 @@ class GestureEngine(
 
         const val REST_HOLD_MS = 350L
         const val HAND_SPREAD_RATIO = 1.3f
-        const val APPS_VIEW_DELAY_MS = 250L
         const val TAP_TIMEOUT_MS = 250L
         const val MULTI_TAP_TIMEOUT_MS = 300L
         const val TAP_DRAG_WINDOW_MS = 180L

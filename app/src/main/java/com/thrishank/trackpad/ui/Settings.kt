@@ -30,6 +30,16 @@ class Settings(context: Context) {
         showTouches = prefs.getBoolean("showTouches", true)
     }
 
+    /** Saved computer type for a host (by Bluetooth address), or null if never chosen. */
+    fun hostOs(address: String): com.thrishank.trackpad.gesture.HostOs? =
+        prefs.getString("host_os_$address", null)?.let { name ->
+            com.thrishank.trackpad.gesture.HostOs.entries.firstOrNull { it.name == name }
+        }
+
+    fun setHostOs(address: String, os: com.thrishank.trackpad.gesture.HostOs) {
+        prefs.edit().putString("host_os_$address", os.name).apply()
+    }
+
     fun setFloat(key: String, value: Float) {
         prefs.edit().putFloat(key, value).apply()
         load()

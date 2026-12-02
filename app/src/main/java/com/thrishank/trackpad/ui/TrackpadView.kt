@@ -57,6 +57,22 @@ class TrackpadView @JvmOverloads constructor(
     }
     private val rect = RectF()
 
+    /** Pre-rendered finger glow, so drawing allocates nothing per frame. */
+    private val glowBitmap: android.graphics.Bitmap by lazy {
+        val radius = 38f * density
+        val size = (radius * 2).toInt()
+        val bmp = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = RadialGradient(
+                radius, radius, radius,
+                Color.argb(150, 120, 170, 255), Color.argb(0, 120, 170, 255),
+                Shader.TileMode.CLAMP,
+            )
+        }
+        Canvas(bmp).drawCircle(radius, radius, radius, p)
+        bmp
+    }
+
     private val scheduler = object : Scheduler {
         override fun now() = SystemClock.uptimeMillis()
         override fun postDelayed(delayMs: Long, block: () -> Unit): Cancellable {
@@ -65,6 +81,9 @@ class TrackpadView @JvmOverloads constructor(
             return Cancellable { uiHandler.removeCallbacks(r) }
         }
     }
+
+    /** Invoked when the OS cancels a 3+ finger touch (system gesture stole it). */
+    var onSystemGestureBlocked: (() -> Unit)? = null
 
     /** Invoked on a 4-finger tap. */
     var onToggleKeyboard: (() -> Unit)? = null
@@ -80,6 +99,7 @@ class TrackpadView @JvmOverloads constructor(
             onFourFingerTap = { onToggleKeyboard?.invoke() },
             listener = { text, haptic ->
             android.util.Log.i("TrackpadGesture", "GESTURE: $text")
+            if (text.startsWith("Blocked")) onSystemGestureBlocked?.invoke()
             label = text
             labelTime = SystemClock.uptimeMillis()
             if (haptic && settings.haptics) {
@@ -102,6 +122,8 @@ class TrackpadView @JvmOverloads constructor(
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val action = event.actionMasked
+        // Deliver touches the instant they arrive instead of batching them to the next frame.
+        if (action == MotionEvent.ACTION_DOWN) requestUnbufferedDispatch(event)
         val liftedIndex = when (action) {
             MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_UP -> event.actionIndex
             else -> -1
@@ -161,15 +183,9 @@ class TrackpadView @JvmOverloads constructor(
         }
 
         if (settings?.showTouches != false) {
-            val radius = 38f * density
-            for (t in touches) {
-                fingerPaint.shader = RadialGradient(
-                    t.x, t.y, radius,
-                    Color.argb(150, 120, 170, 255), Color.argb(0, 120, 170, 255),
-                    Shader.TileMode.CLAMP,
-                )
-                canvas.drawCircle(t.x, t.y, radius, fingerPaint)
-            }
+            val glow = glowBitmap
+            val half = glow.width / 2f
+            for (t in touches) canvas.drawBitmap(glow, t.x - half, t.y - half, fingerPaint)
         }
 
         if (label.isNotEmpty()) {

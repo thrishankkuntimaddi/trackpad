@@ -20,6 +20,8 @@ import android.widget.CompoundButton
 import android.widget.SeekBar
 import android.widget.TextView
 import com.thrishank.trackpad.R
+import com.thrishank.trackpad.gesture.HostOs
+import com.thrishank.trackpad.gesture.HostProfile
 import com.thrishank.trackpad.hid.HidManager
 import com.thrishank.trackpad.hid.safeName
 import com.thrishank.trackpad.service.TrackpadService
@@ -44,8 +46,65 @@ class MainActivity : Activity() {
         keyboardButton.text = getString(if (visible) R.string.trackpad else R.string.keyboard)
     }
 
-    private val hidListener = HidManager.Listener { state, _, message ->
-        statusText.text = message
+    private var lastHostAddress: String? = null
+
+    /** Apply the computer type for [device], guessing from its name or asking once. */
+    private fun applyHost(device: BluetoothDevice) {
+        val saved = settings.hostOs(device.address)
+        val os = saved ?: HostProfile.guess(device.safeName())
+        if (os != null) {
+            if (saved == null) settings.setHostOs(device.address, os)
+            useHostOs(os)
+        } else {
+            askHostOs(device)
+        }
+    }
+
+    private fun useHostOs(os: HostOs) {
+        settings.config.host = HostProfile.of(os)
+        keyboard.setHost(os)
+    }
+
+    private fun askHostOs(device: BluetoothDevice) {
+        val options = HostOs.entries
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.which_computer, device.safeName()))
+            .setItems(options.map { it.displayName }.toTypedArray()) { _, i ->
+                settings.setHostOs(device.address, options[i])
+                useHostOs(options[i])
+            }
+            .setOnDismissListener { hideSystemBars() }
+            .show()
+    }
+
+    /** Some tablets (Xiaomi, Huawei, OnePlus…) grab 3-finger touches for screenshots. Explain once. */
+    private fun explainSystemGestures() {
+        val prefs = getSharedPreferences("ui", MODE_PRIVATE)
+        if (prefs.getBoolean("explained_system_gestures", false)) return
+        prefs.edit().putBoolean("explained_system_gestures", true).apply()
+        AlertDialog.Builder(this)
+            .setTitle(R.string.system_gesture_title)
+            .setMessage(getString(R.string.system_gesture_msg, Build.MANUFACTURER))
+            .setPositiveButton(R.string.open_settings) { _, _ ->
+                try {
+                    startActivity(Intent(android.provider.Settings.ACTION_SETTINGS))
+                } catch (_: Exception) {
+                }
+            }
+            .setNegativeButton(android.R.string.ok, null)
+            .setOnDismissListener { hideSystemBars() }
+            .show()
+    }
+
+    private val hidListener = HidManager.Listener { state, host, message ->
+        val os = settings.config.host.os
+        statusText.text = if (state == HidManager.State.CONNECTED) "$message · ${os.displayName}" else message
+        if (state == HidManager.State.CONNECTED && host != null && host.address != lastHostAddress) {
+            lastHostAddress = host.address
+            applyHost(host)
+            statusText.text = "$message · ${settings.config.host.os.displayName}"
+        }
+        if (state != HidManager.State.CONNECTED) lastHostAddress = null
         val color = when (state) {
             HidManager.State.CONNECTED -> 0xFF34C759.toInt()
             HidManager.State.CONNECTING, HidManager.State.STARTING -> 0xFFFFCC00.toInt()
@@ -73,6 +132,7 @@ class MainActivity : Activity() {
         keyboardButton = findViewById(R.id.btnKeyboard)
         trackpad.attach(HidManager, settings)
         trackpad.onToggleKeyboard = { setKeyboardVisible(keyboard.visibility != View.VISIBLE) }
+        trackpad.onSystemGestureBlocked = { explainSystemGestures() }
         keyboard.output = HidManager
         keyboardButton.setOnClickListener { setKeyboardVisible(keyboard.visibility != View.VISIBLE) }
         findViewById<Button>(R.id.btnPair).setOnClickListener { pairNew() }
@@ -223,6 +283,16 @@ class MainActivity : Activity() {
             .setTitle(R.string.settings)
             .setView(view)
             .setPositiveButton(R.string.done, null)
+            .setNeutralButton(getString(R.string.computer_type, settings.config.host.os.displayName)) { _, _ ->
+                val h = HidManager.host
+                if (h != null) askHostOs(h) else {
+                    val options = HostOs.entries
+                    AlertDialog.Builder(this)
+                        .setTitle(R.string.computer_type_title)
+                        .setItems(options.map { it.displayName }.toTypedArray()) { _, i -> useHostOs(options[i]) }
+                        .show()
+                }
+            }
             .setOnDismissListener { hideSystemBars() }
             .show()
     }

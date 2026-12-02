@@ -9,6 +9,7 @@ import android.util.AttributeSet
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
+import com.thrishank.trackpad.gesture.HostOs
 import com.thrishank.trackpad.gesture.Mods
 
 /** Receives full keyboard state (like a real HID keyboard): modifiers + up to 6 held keys. */
@@ -46,7 +47,15 @@ class KeyboardView @JvmOverloads constructor(
     var haptics = true
 
     private val density = resources.displayMetrics.density
-    private val rows = buildLayout()
+    private var rows = buildLayout(HostOs.MAC)
+
+    /** Relabel / reorder the modifier keys for the connected computer. */
+    fun setHost(os: HostOs) {
+        releaseAll()
+        rows = buildLayout(os)
+        if (width > 0) onSizeChanged(width, height, width, height)
+        invalidate()
+    }
 
     /** pointerId -> key it pressed */
     private val down = HashMap<Int, Key>()
@@ -126,6 +135,7 @@ class KeyboardView @JvmOverloads constructor(
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                if (event.actionMasked == MotionEvent.ACTION_DOWN) requestUnbufferedDispatch(event)
                 val i = event.actionIndex
                 val key = keyAt(event.getX(i), event.getY(i)) ?: return true
                 down[event.getPointerId(i)] = key
@@ -191,7 +201,35 @@ class KeyboardView @JvmOverloads constructor(
         return if (bestD < (12 * density) * (12 * density)) best else null
     }
 
-    private fun buildLayout(): List<Row> {
+    private fun bottomRow(os: HostOs): List<Key> {
+        fun mod(label: String, m: Int, w: Float) = Key(label, 0, w, modifier = m, small = true)
+        val arrows = listOf(
+            Key("◀", 0x50, 1f),
+            Key("▲", 0x52, 1f, half = Half.TOP),
+            Key("▼", 0x51, 1f, half = Half.BOTTOM),
+            Key("▶", 0x4F, 1f),
+        )
+        val mods = when (os) {
+            HostOs.MAC, HostOs.IPAD -> listOf(
+                mod("⌃ control", Mods.CTRL, 1.25f), mod("⌥ option", Mods.ALT, 1.25f), mod("⌘ command", Mods.CMD, 1.5f),
+                Key(" ", 0x2C, 5.25f),
+                mod("⌘ command", Mods.CMD, 1.5f), mod("⌥ option", Mods.ALT, 1.25f),
+            )
+            HostOs.WINDOWS -> listOf(
+                mod("Ctrl", Mods.CTRL, 1.25f), mod("⊞ Win", Mods.CMD, 1.25f), mod("Alt", Mods.ALT, 1.5f),
+                Key(" ", 0x2C, 5.25f),
+                mod("Alt", Mods.ALT, 1.5f), mod("Ctrl", Mods.CTRL, 1.25f),
+            )
+            else -> listOf(
+                mod("Ctrl", Mods.CTRL, 1.25f), mod("Super", Mods.CMD, 1.25f), mod("Alt", Mods.ALT, 1.5f),
+                Key(" ", 0x2C, 5.25f),
+                mod("Alt", Mods.ALT, 1.5f), mod("Ctrl", Mods.CTRL, 1.25f),
+            )
+        }
+        return mods + arrows
+    }
+
+    private fun buildLayout(os: HostOs): List<Row> {
         fun k(label: String, usage: Int, shifted: String? = null, w: Float = 1f) = Key(label, usage, w, shifted)
         fun letters(s: String) = s.map { c -> Key(c.toString(), 0x04 + (c - 'a'), 1f) }
         val fRowKeyW = (UNITS_PER_ROW - 1.5f) / 12f
@@ -214,18 +252,7 @@ class KeyboardView @JvmOverloads constructor(
                 k(",", 0x36, "<"), k(".", 0x37, ">"), k("/", 0x38, "?"),
                 Key("⇧ shift", 0, 2.75f, modifier = Mods.SHIFT),
             )),
-            Row(1f, listOf(
-                Key("⌃ control", 0, 1.25f, modifier = Mods.CTRL, small = true),
-                Key("⌥ option", 0, 1.25f, modifier = Mods.ALT, small = true),
-                Key("⌘ command", 0, 1.5f, modifier = Mods.CMD, small = true),
-                Key(" ", 0x2C, 5.25f),
-                Key("⌘ command", 0, 1.5f, modifier = Mods.CMD, small = true),
-                Key("⌥ option", 0, 1.25f, modifier = Mods.ALT, small = true),
-                Key("◀", 0x50, 1f),
-                Key("▲", 0x52, 1f, half = Half.TOP),
-                Key("▼", 0x51, 1f, half = Half.BOTTOM),
-                Key("▶", 0x4F, 1f),
-            )),
+            Row(1f, bottomRow(os)),
         )
     }
 

@@ -1,20 +1,50 @@
-# Trackpad — turn your Android tablet into a Mac-style Bluetooth trackpad
+# Trackpad — turn any Android phone or tablet into a Bluetooth trackpad + keyboard
 
-An Android app (built for the Xiaomi Pad 5, works on any Android 9+ tablet) that makes the tablet act like an
-Apple Magic Trackpad: multi-finger gestures, tap / double-tap / triple-tap, tap-to-drag, two-finger scrolling with
-momentum, pinch to zoom, and three- and four-finger swipes.
+Works on **any Android 9+ phone or tablet** and controls **any computer with Bluetooth**: Mac, Windows, Linux, iPad,
+Chromebook, Android, TVs. You get multi-finger gestures, tap / double-tap / triple-tap, two-finger scrolling with
+momentum, pinch to zoom, three- and four-finger swipes, two-hand gestures and a full on-screen keyboard.
 
-It uses Android's built-in **Bluetooth HID Device** profile. The tablet pairs with your Mac as a standard
-Bluetooth mouse + keyboard, so **you don't install anything on the Mac**.
+It uses Android's built-in **Bluetooth HID Device** profile. Your phone or tablet pairs as a standard Bluetooth
+mouse + keyboard, so **you don't install anything on the computer**.
 
-## Gestures
+> iPhones and iPads can't be used *as* the trackpad. iOS doesn't let apps act as a Bluetooth mouse or keyboard.
+> They work fine as the computer being controlled.
+
+## Works with every computer
+The app checks which kind of computer it's connected to (from the computer's Bluetooth name) and uses that system's
+own trackpad conventions. If it can't tell, it asks once. You can change it in **Settings → Computer**.
+
+| Gesture | Mac | Windows | Linux (GNOME/KDE) | iPad | Android / ChromeOS |
+|---|---|---|---|---|---|
+| 3 fingers ↑ | Mission Control | Task View | Activities | Home | Launcher |
+| 3 fingers ↓ | App Exposé | Show desktop | Show desktop | Search | – |
+| 3 fingers ← → | Switch desktops | Alt+Tab switcher | Switch workspaces | App switcher | Forward / Back |
+| 4 fingers ← → | App switcher (⌘Tab) | Switch desktops | Alt+Tab switcher | App switcher | Alt+Tab |
+| 4 fingers ↑ / ↓ | Spotlight / Show Desktop | Task View / Show desktop | Show apps / Show desktop | Home / Search | Launcher |
+| Pinch | ⌘ + / − | Ctrl + / − | Ctrl + / − | ⌘ + / − | Ctrl + / − |
+| 5 fingers spread / pinch | Show Desktop / Apps | Show desktop / Start | Show desktop / Show apps | Home | Launcher |
+
+Scrolling is always "natural" (content follows your fingers) on every system. Use **Invert scroll** in settings if
+you prefer the opposite. The on-screen keyboard labels its modifier keys for the connected system (⌘ ⌥ ⌃, or
+Ctrl / Win / Alt, or Ctrl / Super / Alt).
+
+## Low latency
+- Touches are read as soon as they arrive (unbuffered input), not batched to the next screen refresh.
+- Reports are sent from a high-priority thread and packed to the Bluetooth link rate (~125 Hz), so they never
+  queue up and lag behind your finger.
+- The cursor moves from the very first pixel (no dead zone).
+- Clicks are instant. **Tap-then-drag** is optional (Settings), because it has to delay each click ~180 ms to
+  tell a tap from the start of a drag. To drag without it, rest one finger and move another, or turn on
+  three-finger drag.
+
+## Gestures (shown for Mac; see the table above for other systems)
 
 | Gesture | What happens on the Mac |
 |---|---|
 | 1 finger move | Move pointer |
 | 1-finger tap | Left click |
 | Double tap / triple tap | Double click / triple click (select word / select line) |
-| Tap, then touch again and move | Drag (click-and-hold). Lifting the finger drops |
+| Tap, then touch again and move | Drag (if "Tap then drag" is on in Settings) |
 | 2-finger tap | Right click |
 | 2-finger move | Scroll vertically and horizontally, with momentum after you lift |
 | 2-finger pinch out / in | Zoom in / out (⌘ + / ⌘ −) |
