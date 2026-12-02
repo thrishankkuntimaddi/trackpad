@@ -264,7 +264,7 @@ class KeyboardView @JvmOverloads constructor(
                 0x28 -> 3 // return
                 else -> 0
             }]
-            if (id != 0) soundPool?.play(id, 1f, 1f, 1, 0, 1f)
+            if (id != 0) soundPool?.play(id, CLICK_VOLUME, CLICK_VOLUME, 1, 0, 1f)
         }
     }
 
@@ -405,5 +405,7 @@ class KeyboardView @JvmOverloads constructor(
         const val UNITS_PER_ROW = 15f
         const val CAPS_LOCK = 0x39
         const val MIN_KEY_HEIGHT_DP = 38f
+        /** Keep clicks well below media level; volume buttons scale further. */
+        const val CLICK_VOLUME = 0.6f
     }
 }
