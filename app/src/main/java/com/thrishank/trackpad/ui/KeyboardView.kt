@@ -5,7 +5,8 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
-import android.media.AudioManager
+import android.media.AudioAttributes
+import android.media.SoundPool
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -14,6 +15,7 @@ import android.util.AttributeSet
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
+import com.thrishank.trackpad.R
 import com.thrishank.trackpad.gesture.HostOs
 import com.thrishank.trackpad.gesture.Mods
 
@@ -64,7 +66,12 @@ class KeyboardView @JvmOverloads constructor(
     /** Called when the on-keyboard 🔔/🔕 key is tapped, so the choice can be saved. */
     var onSoundsToggled: ((Boolean) -> Unit)? = null
 
-    private val audio = context.getSystemService(AudioManager::class.java)
+    /**
+     * Our own click sounds on the media stream (volume buttons control them). The system
+     * key-click effects play on the system stream, which is often muted (e.g. MIUI default).
+     */
+    private var soundPool: SoundPool? = null
+    private val clickIds = IntArray(4)
     private val vibrator: Vibrator? = (
         if (Build.VERSION.SDK_INT >= 31) context.getSystemService(VibratorManager::class.java)?.defaultVibrator
         else @Suppress("DEPRECATION") context.getSystemService(Vibrator::class.java)
@@ -251,15 +258,38 @@ class KeyboardView @JvmOverloads constructor(
             else performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
         }
         if (sounds) {
-            val fx = when (key.usage) {
-                0x2C -> AudioManager.FX_KEYPRESS_SPACEBAR
-                0x2A -> AudioManager.FX_KEYPRESS_DELETE
-                0x28 -> AudioManager.FX_KEYPRESS_RETURN
-                else -> AudioManager.FX_KEYPRESS_STANDARD
-            }
-            // The volume overload plays even when the system "touch sounds" setting is off.
-            audio?.playSoundEffect(fx, -1f)
+            val id = clickIds[when (key.usage) {
+                0x2C -> 1 // space
+                0x2A -> 2 // delete
+                0x28 -> 3 // return
+                else -> 0
+            }]
+            if (id != 0) soundPool?.play(id, 1f, 1f, 1, 0, 1f)
         }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (soundPool != null) return
+        soundPool = SoundPool.Builder()
+            .setMaxStreams(6)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_GAME) // media volume, low latency
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+            )
+            .build().also { pool ->
+                listOf(R.raw.key_click, R.raw.key_space, R.raw.key_delete, R.raw.key_return)
+                    .forEachIndexed { i, res -> clickIds[i] = pool.load(context, res, 1) }
+            }
+    }
+
+    override fun onDetachedFromWindow() {
+        soundPool?.release()
+        soundPool = null
+        clickIds.fill(0)
+        super.onDetachedFromWindow()
     }
 
     /** Lift every key (e.g. when the keyboard is hidden). */
