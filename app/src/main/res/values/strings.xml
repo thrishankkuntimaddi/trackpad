@@ -16,7 +16,7 @@
     <string name="which_computer">What is \"%1$s\"?</string>
     <string name="computer_type">Computer: %1$s</string>
     <string name="computer_type_title">Computer type</string>
-    <string name="system_gesture_title">Your tablet blocked that gesture</string>
+    <string name="system_gesture_title">Your device blocked that gesture</string>
     <string name="system_gesture_msg">%1$s\'s system uses 3-finger swipes itself (usually for screenshots or split screen), so it took the touch away from the trackpad.\n\nTurn those off to use 3- and 4-finger gestures:\n• Xiaomi / Redmi / POCO: Settings → Additional settings → Gesture shortcuts\n• OnePlus / OPPO / realme: Settings → Accessibility &amp; convenience → Gestures &amp; motions\n• Huawei / Honor: Settings → Accessibility features → Shortcuts &amp; gestures\n• Vivo: Settings → Shortcuts &amp; accessibility\n• Samsung: Settings → Advanced features → Motions and gestures</string>
     <string name="open_settings">Open Settings</string>
     <string name="privacy_policy">Privacy Policy</string>
@@ -39,4 +39,5 @@
     <string name="notif_title">Trackpad active</string>
     <string name="notif_text">Keeping the Bluetooth trackpad connected to your computer</string>
     <string name="stop">Stop</string>
+    <string name="media_keys">Media keys on keyboard…</string>
 </resources>

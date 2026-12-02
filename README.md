@@ -122,7 +122,7 @@ MIUI's own **3-finger gestures** (swipe down for a screenshot, swipe sideways fo
 with 3 or more fingers, so the app's 3- and 4-finger gestures get cancelled. Turn them off in
 **Settings → Additional settings → Gesture shortcuts**, or over USB:
 `adb shell settings put system enable_three_gesture 0`.
-When the system does take a gesture, the app shows "Blocked by tablet system gesture".
+When the system does take a gesture, the app shows "Blocked by system gesture".
 
 ## Limitations
 - A Bluetooth device can only send mouse and keyboard events to macOS. The Mac won't accept the raw multitouch data

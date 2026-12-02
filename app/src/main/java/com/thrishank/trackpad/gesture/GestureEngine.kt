@@ -66,6 +66,14 @@ object Keys {
     const val LEFT = 0x50
     const val DOWN = 0x51
     const val UP = 0x52
+    const val W = 0x1A
+    const val ESC = 0x29
+    const val F1 = 0x3A
+    const val F2 = 0x3B
+    const val F9 = 0x42
+    const val F12 = 0x45
+    const val PAGE_UP = 0x4B
+    const val PAGE_DOWN = 0x4E
 }
 
 /** Where gesture results go (implemented by the Bluetooth HID sender). */
@@ -81,6 +89,9 @@ interface TrackpadOutput {
     fun key(modifiers: Int, key: Int)
     fun holdModifiers(modifiers: Int)
     fun releaseModifiers()
+
+    /** Press and release one Consumer Page key (e.g. ChromeOS "show windows"). */
+    fun consumerTap(usage: Int) {}
 }
 
 /** Feedback for the UI: a short label and whether to buzz. */
@@ -237,7 +248,7 @@ class GestureEngine(
             else -> Unit
         }
         flushCandidate()
-        if (maxFingers >= 3) listener.onGesture("Blocked by tablet system gesture", false)
+        if (maxFingers >= 3) listener.onGesture("Blocked by system gesture", false)
         lastTapUp = -1
         active = false
         mode = Mode.NONE
@@ -493,11 +504,10 @@ class GestureEngine(
                 out.key(if (dx >= 0) 0 else Mods.SHIFT, Keys.TAB)
             }
             else -> for (stroke in host.strokes(action)) {
-                if (stroke.delayMs > 0) {
-                    scheduler.postDelayed(stroke.delayMs) { out.key(stroke.mods, stroke.key) }
-                } else {
-                    out.key(stroke.mods, stroke.key)
+                val send = {
+                    if (stroke.consumer != 0) out.consumerTap(stroke.consumer) else out.key(stroke.mods, stroke.key)
                 }
+                if (stroke.delayMs > 0) scheduler.postDelayed(stroke.delayMs) { send() } else send()
             }
         }
         listener.onGesture(host.label(action), true)

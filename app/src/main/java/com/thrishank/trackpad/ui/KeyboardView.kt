@@ -15,6 +15,9 @@ import com.thrishank.trackpad.gesture.Mods
 /** Receives full keyboard state (like a real HID keyboard): modifiers + up to 6 held keys. */
 fun interface KeyboardOutput {
     fun keyboardState(modifiers: Int, keys: IntArray)
+
+    /** Consumer-page key (volume, media, brightness…); 0 means released. */
+    fun consumerKey(usage: Int) {}
 }
 
 /**
@@ -37,6 +40,8 @@ class KeyboardView @JvmOverloads constructor(
         val modifier: Int = 0,
         val half: Half = Half.FULL,
         val small: Boolean = false,
+        /** Consumer Page usage for media/system keys (sent instead of [usage]). */
+        val consumer: Int = 0,
     ) {
         val rect = RectF()
     }
@@ -47,12 +52,27 @@ class KeyboardView @JvmOverloads constructor(
     var haptics = true
 
     private val density = resources.displayMetrics.density
-    private var rows = buildLayout(HostOs.MAC)
+    private var hostOs = HostOs.MAC
+    private var mediaKeys: Set<String> = MediaKey.entries.map { it.name }.toSet()
+    private var rows = buildLayout(hostOs)
 
     /** Relabel / reorder the modifier keys for the connected computer. */
     fun setHost(os: HostOs) {
+        hostOs = os
+        rebuild()
+    }
+
+    /** Which [MediaKey]s (by name) to show in the top row; empty hides the row. */
+    fun setMediaKeys(names: Set<String>) {
+        if (names == mediaKeys) return
+        mediaKeys = names
+        rebuild()
+    }
+
+    private fun rebuild() {
         releaseAll()
-        rows = buildLayout(os)
+        rows = buildLayout(hostOs)
+        requestLayout()
         if (width > 0) onSizeChanged(width, height, width, height)
         invalidate()
     }
@@ -60,6 +80,8 @@ class KeyboardView @JvmOverloads constructor(
     /** pointerId -> key it pressed */
     private val down = HashMap<Int, Key>()
     private var latched = 0
+    /** Our best guess at the computer's Caps Lock (toggled each time ⇪ is tapped here). */
+    private var capsOn = false
     /** Modifiers whose touch saw another key pressed (so they act as "held", not "latched"). */
     private val modifierUsed = HashSet<Key>()
 
@@ -75,7 +97,10 @@ class KeyboardView @JvmOverloads constructor(
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
         val unit = w / UNITS_PER_ROW
-        val keyH = unit * 0.85f
+        // Phones in portrait have narrow keys; keep them tall enough to hit.
+        // Short screens (phone landscape) use a lower minimum so the trackpad keeps some room.
+        val minKeyDp = if (resources.configuration.screenHeightDp < 600) 28f else MIN_KEY_HEIGHT_DP
+        val keyH = maxOf(unit * 0.85f, minKeyDp * density)
         var h = (rows.sumOf { it.height.toDouble() } * keyH).toInt() + (12 * density).toInt()
         if (MeasureSpec.getMode(heightMeasureSpec) != MeasureSpec.UNSPECIFIED) {
             val avail = MeasureSpec.getSize(heightMeasureSpec)
@@ -119,14 +144,20 @@ class KeyboardView @JvmOverloads constructor(
             val paint = when {
                 down.containsValue(k) -> pressedPaint
                 k.modifier != 0 && latched and k.modifier != 0 -> latchedPaint
-                k.modifier != 0 || k.label.length > 1 -> modKeyPaint
+                k.usage == CAPS_LOCK && capsOn -> latchedPaint
+                k.modifier != 0 || k.consumer != 0 || k.label.length > 1 -> modKeyPaint
                 else -> keyPaint
             }
             canvas.drawRoundRect(k.rect, r, r, paint)
             val label = if (shiftOn && k.shifted != null) k.shifted
-            else if (shiftOn && k.label.length == 1 && k.label[0].isLetter()) k.label.uppercase()
+            else if ((shiftOn != capsOn) && k.label.length == 1 && k.label[0].isLetter()) k.label.uppercase()
             else k.label
             textPaint.textSize = (if (k.small || label.length > 2) 13f else 20f) * density
+            // Shrink labels that don't fit narrow (phone) keys.
+            val room = k.rect.width() - 4 * density
+            val w = textPaint.measureText(label)
+            if (w > room) textPaint.textSize = maxOf(8f * density, textPaint.textSize * room / w)
+            textPaint.textSize = minOf(textPaint.textSize, k.rect.height() * 0.55f)
             val ty = k.rect.centerY() - (textPaint.descent() + textPaint.ascent()) / 2
             canvas.drawText(label, k.rect.centerX(), ty, textPaint)
         }
@@ -139,6 +170,12 @@ class KeyboardView @JvmOverloads constructor(
                 val i = event.actionIndex
                 val key = keyAt(event.getX(i), event.getY(i)) ?: return true
                 down[event.getPointerId(i)] = key
+                if (key.consumer != 0) {
+                    if (haptics) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    output?.consumerKey(key.consumer)
+                    invalidate()
+                    return true
+                }
                 if (key.modifier == 0) {
                     // Any modifier currently held is now being used as a chord.
                     down.values.filter { it.modifier != 0 }.forEach { modifierUsed.add(it) }
@@ -149,6 +186,12 @@ class KeyboardView @JvmOverloads constructor(
 
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
                 val key = down.remove(event.getPointerId(event.actionIndex)) ?: return true
+                if (key.consumer != 0) {
+                    if (down.values.none { it.consumer != 0 }) output?.consumerKey(0)
+                    invalidate()
+                    return true
+                }
+                if (key.usage == CAPS_LOCK) capsOn = !capsOn
                 if (key.modifier != 0) {
                     if (key in modifierUsed) {
                         modifierUsed.remove(key)
@@ -169,6 +212,7 @@ class KeyboardView @JvmOverloads constructor(
 
     /** Lift every key (e.g. when the keyboard is hidden). */
     fun releaseAll() {
+        if (down.values.any { it.consumer != 0 }) output?.consumerKey(0)
         down.clear()
         modifierUsed.clear()
         latched = 0
@@ -183,7 +227,7 @@ class KeyboardView @JvmOverloads constructor(
     }
 
     private fun send() {
-        val keys = down.values.filter { it.modifier == 0 }.map { it.usage }.distinct().take(6).toIntArray()
+        val keys = down.values.filter { it.modifier == 0 && it.consumer == 0 }.map { it.usage }.distinct().take(6).toIntArray()
         output?.keyboardState(currentModifiers(), keys)
     }
 
@@ -233,7 +277,11 @@ class KeyboardView @JvmOverloads constructor(
         fun k(label: String, usage: Int, shifted: String? = null, w: Float = 1f) = Key(label, usage, w, shifted)
         fun letters(s: String) = s.map { c -> Key(c.toString(), 0x04 + (c - 'a'), 1f) }
         val fRowKeyW = (UNITS_PER_ROW - 1.5f) / 12f
-        return listOf(
+        val shownMedia = MediaKey.entries.filter { it.name in mediaKeys }
+        val mediaRow = if (shownMedia.isEmpty()) emptyList() else listOf(Row(0.6f, shownMedia.map {
+            Key(it.label, 0, UNITS_PER_ROW / shownMedia.size, small = true, consumer = it.usage)
+        }))
+        return mediaRow + listOf(
             Row(0.6f, listOf(Key("esc", 0x29, 1.5f, small = true)) +
                 (1..12).map { Key("F$it", 0x39 + it, fRowKeyW, small = true) }),
             Row(1f, listOf(
@@ -256,7 +304,23 @@ class KeyboardView @JvmOverloads constructor(
         )
     }
 
+    /** Optional system/media keys (HID Consumer Page usages), in on-screen order. */
+    enum class MediaKey(val label: String, val title: String, val usage: Int) {
+        BRIGHTNESS_DOWN("☀︎ −", "Brightness down", 0x70),
+        BRIGHTNESS_UP("☀︎ +", "Brightness up", 0x6F),
+        MIC("🎤 mic", "Microphone / dictation", 0xCF),
+        SEARCH("🔍 search", "Search", 0x221),
+        PREVIOUS("⏮", "Previous track", 0xB6),
+        PLAY_PAUSE("⏯", "Play / pause", 0xCD),
+        NEXT("⏭", "Next track", 0xB5),
+        MUTE("🔇", "Mute", 0xE2),
+        VOLUME_DOWN("🔉", "Volume down", 0xEA),
+        VOLUME_UP("🔊", "Volume up", 0xE9),
+    }
+
     private companion object {
         const val UNITS_PER_ROW = 15f
+        const val CAPS_LOCK = 0x39
+        const val MIN_KEY_HEIGHT_DP = 38f
     }
 }

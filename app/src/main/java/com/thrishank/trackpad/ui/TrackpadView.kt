@@ -92,6 +92,39 @@ class TrackpadView @JvmOverloads constructor(
     var compact = false
         set(value) { field = value; invalidate() }
 
+    /** Narrow (phone) screen: shorter hint lines. */
+    var compactHints = false
+        set(value) { field = value; invalidate() }
+
+    private val wideHints = arrayOf(
+        "1 finger: move · tap: click · tap-tap-drag: drag",
+        "2 fingers: scroll · pinch: zoom · tap: right click",
+        "3 fingers: desktops / overview · 4 fingers: app switcher",
+        "4-finger tap: keyboard · rest a finger + move another: drag",
+    )
+    private val phoneHints = arrayOf(
+        "1 finger: move · tap: click",
+        "2 fingers: scroll · tap: right click",
+        "3–4 fingers: desktops & apps",
+        "Rest a finger + move another: drag",
+    )
+    private val hintBaseSize = 15f * density
+
+    /** Draw centred hint lines, shrinking the text (not below 10sp) so the widest line fits. */
+    private fun drawHints(canvas: Canvas, lines: Array<String>) {
+        hintPaint.textSize = hintBaseSize
+        val avail = width - 32 * density
+        var widest = 0f
+        for (l in lines) widest = maxOf(widest, hintPaint.measureText(l))
+        if (widest > avail) hintPaint.textSize = maxOf(10f * density, hintBaseSize * avail / widest)
+        val step = hintPaint.textSize * 1.6f
+        var y = height / 2f - step * (lines.size - 1) / 2f
+        for (l in lines) {
+            canvas.drawText(l, width / 2f, y, hintPaint)
+            y += step
+        }
+    }
+
     fun attach(output: TrackpadOutput, settings: Settings) {
         this.settings = settings
         engine = GestureEngine(
@@ -171,14 +204,10 @@ class TrackpadView @JvmOverloads constructor(
         canvas.drawRoundRect(rect, r, r, borderPaint)
 
         if (touches.isEmpty() && label.isEmpty()) {
-            val cy = height / 2f
-            if (compact) {
-                canvas.drawText("Trackpad  ·  4-finger tap: hide keyboard", width / 2f, cy, hintPaint)
-            } else {
-                canvas.drawText("1 finger: move · tap: click · tap-tap-drag: drag", width / 2f, cy - 36 * density, hintPaint)
-                canvas.drawText("2 fingers: scroll · pinch: zoom · tap: right click", width / 2f, cy - 12 * density, hintPaint)
-                canvas.drawText("3 fingers: Mission Control / desktops · 4 fingers: app switcher", width / 2f, cy + 12 * density, hintPaint)
-                canvas.drawText("4-finger tap: keyboard · rest a finger + move another: drag", width / 2f, cy + 36 * density, hintPaint)
+            when {
+                compact -> drawHints(canvas, if (compactHints) KEYBOARD_HINT_SHORT else KEYBOARD_HINT)
+                compactHints -> drawHints(canvas, phoneHints)
+                else -> drawHints(canvas, wideHints)
             }
         }
 
@@ -203,5 +232,7 @@ class TrackpadView @JvmOverloads constructor(
 
     private companion object {
         const val LABEL_MS = 900L
+        val KEYBOARD_HINT = arrayOf("Trackpad  ·  4-finger tap: hide keyboard")
+        val KEYBOARD_HINT_SHORT = arrayOf("Trackpad")
     }
 }

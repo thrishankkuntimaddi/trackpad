@@ -16,6 +16,7 @@ import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.LinearLayout
 import android.widget.CompoundButton
 import android.widget.SeekBar
 import android.widget.TextView
@@ -41,6 +42,7 @@ class MainActivity : Activity() {
     private fun setKeyboardVisible(visible: Boolean) {
         if (!visible) keyboard.releaseAll()
         keyboard.haptics = settings.haptics
+        keyboard.setMediaKeys(settings.mediaKeys)
         keyboard.visibility = if (visible) View.VISIBLE else View.GONE
         trackpad.compact = visible
         keyboardButton.text = getString(if (visible) R.string.trackpad else R.string.keyboard)
@@ -77,7 +79,7 @@ class MainActivity : Activity() {
             .show()
     }
 
-    /** Some tablets (Xiaomi, Huawei, OnePlus…) grab 3-finger touches for screenshots. Explain once. */
+    /** Some phones/tablets (Xiaomi, Huawei, OnePlus…) grab 3-finger touches for screenshots. Explain once. */
     private fun explainSystemGestures() {
         val prefs = getSharedPreferences("ui", MODE_PRIVATE)
         if (prefs.getBoolean("explained_system_gestures", false)) return
@@ -143,6 +145,48 @@ class MainActivity : Activity() {
 
         statusDot.background = GradientDrawable().apply { shape = GradientDrawable.OVAL }
         HidManager.addListener(hidListener)
+        fitScreenWidth()
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        fitScreenWidth()
+    }
+
+    /**
+     * Phones (< 600dp wide) get the status on its own row and the four buttons sharing the full
+     * width below it; tablets keep everything on one row. Done in code because rotation doesn't
+     * recreate this activity, so layout-w600dp resources would never be re-picked.
+     */
+    private fun fitScreenWidth() {
+        val narrow = resources.configuration.screenWidthDp < 600
+        val d = resources.displayMetrics.density
+        val topBar = findViewById<LinearLayout>(R.id.topBar)
+        val statusRow = findViewById<View>(R.id.statusRow)
+        val buttonRow = findViewById<LinearLayout>(R.id.buttonRow)
+        topBar.orientation = if (narrow) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+        topBar.setPaddingRelative(((if (narrow) 12 else 20) * d).toInt(), (6 * d).toInt(), ((if (narrow) 4 else 12) * d).toInt(), 0)
+        statusRow.layoutParams = LinearLayout.LayoutParams(
+            if (narrow) LinearLayout.LayoutParams.MATCH_PARENT else 0,
+            LinearLayout.LayoutParams.WRAP_CONTENT, if (narrow) 0f else 1f,
+        )
+        buttonRow.layoutParams = LinearLayout.LayoutParams(
+            if (narrow) LinearLayout.LayoutParams.MATCH_PARENT else LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+        )
+        for (i in 0 until buttonRow.childCount) {
+            val b = buttonRow.getChildAt(i) as Button
+            b.layoutParams = LinearLayout.LayoutParams(
+                if (narrow) 0 else LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT, if (narrow) 1f else 0f,
+            )
+            b.textSize = if (narrow) 14f else 15f
+            b.maxLines = 1
+        }
+        val margin = ((if (narrow) 8 else 16) * d).toInt()
+        (trackpad.layoutParams as LinearLayout.LayoutParams).setMargins(margin, margin, margin, margin)
+        trackpad.compactHints = narrow
+        trackpad.requestLayout()
     }
 
     override fun onResume() {
@@ -205,7 +249,7 @@ class MainActivity : Activity() {
             getSystemService(android.bluetooth.BluetoothManager::class.java)?.adapter?.name
         } catch (_: SecurityException) {
             null
-        } ?: "this tablet"
+        } ?: "this device"
         AlertDialog.Builder(this)
             .setTitle(R.string.pair_title)
             .setMessage(getString(R.string.pair_steps, name))
@@ -285,6 +329,7 @@ class MainActivity : Activity() {
             } catch (_: Exception) {
             }
         }
+        view.findViewById<TextView>(R.id.mediaKeysOption).setOnClickListener { showMediaKeyPicker() }
         link(R.id.linkPrivacy, R.string.privacy_url)
         link(R.id.linkTerms, R.string.terms_url)
         view.findViewById<TextView>(R.id.versionText).text =
@@ -303,6 +348,23 @@ class MainActivity : Activity() {
                         .setItems(options.map { it.displayName }.toTypedArray()) { _, i -> useHostOs(options[i]) }
                         .show()
                 }
+            }
+            .setOnDismissListener { hideSystemBars() }
+            .show()
+    }
+
+    private fun showMediaKeyPicker() {
+        val all = KeyboardView.MediaKey.entries
+        val chosen = settings.mediaKeys
+        val checked = BooleanArray(all.size) { all[it].name in chosen }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.media_keys)
+            .setMultiChoiceItems(all.map { "${it.label}   ${it.title}" }.toTypedArray(), checked) { _, i, on ->
+                checked[i] = on
+            }
+            .setPositiveButton(R.string.done) { _, _ ->
+                settings.mediaKeys = all.filterIndexed { i, _ -> checked[i] }.map { it.name }.toSet()
+                keyboard.setMediaKeys(settings.mediaKeys)
             }
             .setOnDismissListener { hideSystemBars() }
             .show()

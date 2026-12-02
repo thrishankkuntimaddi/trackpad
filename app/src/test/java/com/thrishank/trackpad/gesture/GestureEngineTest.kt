@@ -367,6 +367,10 @@ class GestureEngineTest {
         assertEquals(HostOs.WINDOWS, HostProfile.guess("DESKTOP-7K2Q9"))
         assertEquals(HostOs.IPAD, HostProfile.guess("My iPad"))
         assertEquals(null, HostProfile.guess("workstation"))
+        assertEquals(HostOs.CHROMEOS, HostProfile.guess("Acer Chromebook 314"))
+        assertEquals(HostOs.ANDROID, HostProfile.guess("Galaxy S24"))
+        assertEquals(HostOs.KDE, HostProfile.guess("kubuntu-laptop"))
+        assertEquals(HostOs.OTHER, HostProfile.guess("Samsung Smart TV"))
     }
 
     @Test

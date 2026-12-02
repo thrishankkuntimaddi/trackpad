@@ -6,7 +6,9 @@
     android:fitsSystemWindows="true"
     android:orientation="vertical">
 
+    <!-- One row on tablets; MainActivity splits it into status + buttons rows on phones. -->
     <LinearLayout
+        android:id="@+id/topBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
@@ -15,49 +17,66 @@
         android:paddingTop="6dp"
         android:paddingEnd="12dp">
 
-        <View
-            android:id="@+id/statusDot"
-            android:layout_width="10dp"
-            android:layout_height="10dp" />
-
-        <TextView
-            android:id="@+id/statusText"
+        <LinearLayout
+            android:id="@+id/statusRow"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="10dp"
             android:layout_weight="1"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:textColor="#CCFFFFFF"
-            android:textSize="15sp" />
+            android:gravity="center_vertical"
+            android:minHeight="36dp"
+            android:orientation="horizontal">
 
-        <Button
-            android:id="@+id/btnPair"
-            style="@style/TopButton"
+            <View
+                android:id="@+id/statusDot"
+                android:layout_width="10dp"
+                android:layout_height="10dp" />
+
+            <TextView
+                android:id="@+id/statusText"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="#CCFFFFFF"
+                android:textSize="15sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/buttonRow"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="@string/pair_new" />
+            android:orientation="horizontal">
 
-        <Button
-            android:id="@+id/btnConnect"
-            style="@style/TopButton"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/connect" />
+            <Button
+                android:id="@+id/btnPair"
+                style="@style/TopButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/pair_new" />
 
-        <Button
-            android:id="@+id/btnKeyboard"
-            style="@style/TopButton"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/keyboard" />
+            <Button
+                android:id="@+id/btnConnect"
+                style="@style/TopButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/connect" />
 
-        <Button
-            android:id="@+id/btnSettings"
-            style="@style/TopButton"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/settings" />
+            <Button
+                android:id="@+id/btnKeyboard"
+                style="@style/TopButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/keyboard" />
+
+            <Button
+                android:id="@+id/btnSettings"
+                style="@style/TopButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/settings" />
+        </LinearLayout>
     </LinearLayout>
 
     <com.thrishank.trackpad.ui.TrackpadView

@@ -4,16 +4,19 @@ package com.thrishank.trackpad.gesture
 enum class HostOs(val displayName: String) {
     MAC("Mac"),
     WINDOWS("Windows"),
-    LINUX("Linux"),
+    LINUX("Linux (GNOME / other)"),
+    KDE("Linux (KDE Plasma)"),
+    CHROMEOS("Chromebook"),
+    ANDROID("Android phone / tablet"),
     IPAD("iPad"),
-    OTHER("Android / ChromeOS / other"),
+    OTHER("TV / console / other"),
 }
 
 /** Something a gesture can trigger on the host. */
 enum class HostAction { NONE, NEXT_DESKTOP, PREV_DESKTOP, OVERVIEW, APP_WINDOWS, SHOW_DESKTOP, SEARCH, APPS, BACK, FORWARD, APP_SWITCHER }
 
 /** One key combo; [delayMs] is waited before sending it (for multi-step shortcuts). */
-data class Stroke(val mods: Int, val key: Int, val delayMs: Long = 0)
+data class Stroke(val mods: Int, val key: Int, val delayMs: Long = 0, val consumer: Int = 0)
 
 /** What a multi-finger swipe does, by the direction the fingers move. */
 data class Swipes(val up: HostAction, val down: HostAction, val left: HostAction, val right: HostAction)
@@ -95,21 +98,24 @@ class HostProfile(
             ),
         )
 
-        /** GNOME defaults (also sensible on KDE / most desktops). */
+        /**
+         * GNOME defaults. Super+Page Up/Down switches workspaces on both old (3.x, vertical) and
+         * new (40+, horizontal) GNOME. GNOME has no default "show desktop" key, so swiping down
+         * toggles the overview instead.
+         */
         val LINUX = HostProfile(
             os = HostOs.LINUX,
             hostNaturalScroll = false,
             zoomModifier = CTRL,
             appSwitchModifier = ALT,
-            threeFinger = Swipes(HostAction.OVERVIEW, HostAction.SHOW_DESKTOP, HostAction.NEXT_DESKTOP, HostAction.PREV_DESKTOP),
-            fourFinger = Swipes(HostAction.APPS, HostAction.SHOW_DESKTOP, HostAction.APP_SWITCHER, HostAction.APP_SWITCHER),
-            handSpread = HostAction.SHOW_DESKTOP,
+            threeFinger = Swipes(HostAction.OVERVIEW, HostAction.OVERVIEW, HostAction.NEXT_DESKTOP, HostAction.PREV_DESKTOP),
+            fourFinger = Swipes(HostAction.APPS, HostAction.OVERVIEW, HostAction.APP_SWITCHER, HostAction.APP_SWITCHER),
+            handSpread = HostAction.OVERVIEW,
             handPinch = HostAction.APPS,
             strokes = mapOf(
-                HostAction.NEXT_DESKTOP to listOf(Stroke(CTRL or ALT, Keys.RIGHT)),
-                HostAction.PREV_DESKTOP to listOf(Stroke(CTRL or ALT, Keys.LEFT)),
+                HostAction.NEXT_DESKTOP to listOf(Stroke(GUI, Keys.PAGE_DOWN)),
+                HostAction.PREV_DESKTOP to listOf(Stroke(GUI, Keys.PAGE_UP)),
                 HostAction.OVERVIEW to listOf(Stroke(GUI, 0)), // Activities overview
-                HostAction.SHOW_DESKTOP to listOf(Stroke(GUI, Keys.D)),
                 HostAction.SEARCH to listOf(Stroke(GUI, 0)),
                 HostAction.APPS to listOf(Stroke(GUI, Keys.A)),
                 HostAction.BACK to listOf(Stroke(ALT, Keys.LEFT)),
@@ -142,7 +148,91 @@ class HostProfile(
             ),
         )
 
-        /** Android, ChromeOS, TVs, consoles: plain mouse + browser-style navigation. */
+        /**
+         * KDE Plasma 5 and 6 defaults: Meta+Ctrl+arrows switch desktops, Ctrl+F12 peeks at the
+         * desktop, Alt+F1 opens the launcher, Alt+F2 opens KRunner, Meta+W opens Overview (5.25+).
+         */
+        val KDE = HostProfile(
+            os = HostOs.KDE,
+            hostNaturalScroll = false,
+            zoomModifier = CTRL,
+            appSwitchModifier = ALT,
+            threeFinger = Swipes(HostAction.OVERVIEW, HostAction.SHOW_DESKTOP, HostAction.NEXT_DESKTOP, HostAction.PREV_DESKTOP),
+            fourFinger = Swipes(HostAction.APPS, HostAction.SHOW_DESKTOP, HostAction.APP_SWITCHER, HostAction.APP_SWITCHER),
+            handSpread = HostAction.SHOW_DESKTOP,
+            handPinch = HostAction.APPS,
+            strokes = mapOf(
+                HostAction.NEXT_DESKTOP to listOf(Stroke(CTRL or GUI, Keys.RIGHT)),
+                HostAction.PREV_DESKTOP to listOf(Stroke(CTRL or GUI, Keys.LEFT)),
+                HostAction.OVERVIEW to listOf(Stroke(GUI, Keys.W)),
+                HostAction.SHOW_DESKTOP to listOf(Stroke(CTRL, Keys.F12)),
+                HostAction.SEARCH to listOf(Stroke(ALT, Keys.F2)),
+                HostAction.APPS to listOf(Stroke(ALT, Keys.F1)),
+                HostAction.BACK to listOf(Stroke(ALT, Keys.LEFT)),
+                HostAction.FORWARD to listOf(Stroke(ALT, Keys.RIGHT)),
+            ),
+            labels = mapOf(
+                HostAction.NEXT_DESKTOP to "Next desktop →", HostAction.PREV_DESKTOP to "← Previous desktop",
+                HostAction.OVERVIEW to "Overview", HostAction.SHOW_DESKTOP to "Peek at desktop",
+                HostAction.SEARCH to "KRunner", HostAction.APPS to "Application launcher", HostAction.APP_SWITCHER to "Alt + Tab",
+            ),
+        )
+
+        /**
+         * ChromeOS. Overview is the "show windows" key, sent as Consumer "AC Desktop Show All
+         * Windows" (0x29F), which ChromeOS maps to that key. On a non-Chromebook keyboard the
+         * Windows/⌘ key acts as Search, so Search+[ / ] switch desks.
+         */
+        val CHROMEOS = HostProfile(
+            os = HostOs.CHROMEOS,
+            hostNaturalScroll = false,
+            zoomModifier = CTRL,
+            appSwitchModifier = ALT,
+            threeFinger = Swipes(HostAction.OVERVIEW, HostAction.OVERVIEW, HostAction.FORWARD, HostAction.BACK),
+            fourFinger = Swipes(HostAction.APPS, HostAction.OVERVIEW, HostAction.NEXT_DESKTOP, HostAction.PREV_DESKTOP),
+            handSpread = HostAction.OVERVIEW,
+            handPinch = HostAction.APPS,
+            strokes = mapOf(
+                HostAction.OVERVIEW to listOf(Stroke(0, 0, consumer = 0x29F)),
+                HostAction.NEXT_DESKTOP to listOf(Stroke(GUI, Keys.RIGHT_BRACKET)),
+                HostAction.PREV_DESKTOP to listOf(Stroke(GUI, Keys.LEFT_BRACKET)),
+                HostAction.APPS to listOf(Stroke(GUI, 0)), // Launcher
+                HostAction.SEARCH to listOf(Stroke(GUI, 0)),
+                HostAction.BACK to listOf(Stroke(ALT, Keys.LEFT)),
+                HostAction.FORWARD to listOf(Stroke(ALT, Keys.RIGHT)),
+            ),
+            labels = mapOf(
+                HostAction.OVERVIEW to "Overview", HostAction.NEXT_DESKTOP to "Next desk →",
+                HostAction.PREV_DESKTOP to "← Previous desk", HostAction.APPS to "Launcher",
+                HostAction.BACK to "← Back", HostAction.FORWARD to "Forward →", HostAction.APP_SWITCHER to "Alt + Tab",
+            ),
+        )
+
+        /**
+         * Android phones/tablets. Android's default key map turns Esc into Back and Meta+Esc into
+         * Home (works on every Android version); Alt+Tab opens recents.
+         */
+        val ANDROID = HostProfile(
+            os = HostOs.ANDROID,
+            hostNaturalScroll = false,
+            zoomModifier = CTRL,
+            appSwitchModifier = ALT,
+            threeFinger = Swipes(HostAction.APPS, HostAction.NONE, HostAction.FORWARD, HostAction.BACK),
+            fourFinger = Swipes(HostAction.APPS, HostAction.NONE, HostAction.APP_SWITCHER, HostAction.APP_SWITCHER),
+            handSpread = HostAction.APPS,
+            handPinch = HostAction.APPS,
+            strokes = mapOf(
+                HostAction.APPS to listOf(Stroke(GUI, Keys.ESC)), // Home
+                HostAction.BACK to listOf(Stroke(0, Keys.ESC)),
+                HostAction.FORWARD to listOf(Stroke(ALT, Keys.RIGHT)),
+            ),
+            labels = mapOf(
+                HostAction.APPS to "Home", HostAction.BACK to "← Back", HostAction.FORWARD to "Forward →",
+                HostAction.APP_SWITCHER to "Recent apps",
+            ),
+        )
+
+        /** TVs, consoles and anything else: plain mouse + browser-style navigation. */
         val OTHER = HostProfile(
             os = HostOs.OTHER,
             hostNaturalScroll = false,
@@ -167,6 +257,9 @@ class HostProfile(
             HostOs.MAC -> MAC
             HostOs.WINDOWS -> WINDOWS
             HostOs.LINUX -> LINUX
+            HostOs.KDE -> KDE
+            HostOs.CHROMEOS -> CHROMEOS
+            HostOs.ANDROID -> ANDROID
             HostOs.IPAD -> IPAD
             HostOs.OTHER -> OTHER
         }
@@ -179,8 +272,12 @@ class HostProfile(
                     n.endsWith(" mac") || n == "mac" -> HostOs.MAC
                 "ipad" in n -> HostOs.IPAD
                 n.startsWith("desktop-") || n.startsWith("laptop-") || "windows" in n || "surface" in n -> HostOs.WINDOWS
+                "kde" in n || "kubuntu" in n || "neon" in n || "plasma" in n -> HostOs.KDE
                 "ubuntu" in n || "fedora" in n || "linux" in n || "debian" in n || "arch" in n -> HostOs.LINUX
-                "chromebook" in n || "android" in n || "pixel" in n || "galaxy" in n || " tv" in n -> HostOs.OTHER
+                "chromebook" in n || "chromebox" in n -> HostOs.CHROMEOS
+                " tv" in n || n.endsWith("tv") || "bravia" in n || "playstation" in n || "xbox" in n -> HostOs.OTHER
+                "android" in n || "pixel" in n || "galaxy" in n || "redmi" in n || "xiaomi" in n ||
+                    "oneplus" in n || "poco" in n -> HostOs.ANDROID
                 else -> null
             }
         }

@@ -13,6 +13,12 @@ class Settings(context: Context) {
     var showTouches = true
         private set
 
+    /** Names of [KeyboardView.MediaKey]s shown on the keyboard (all by default). */
+    var mediaKeys: Set<String>
+        get() = prefs.getStringSet("mediaKeys", null)?.toSet()
+            ?: KeyboardView.MediaKey.entries.map { it.name }.toSet()
+        set(value) { prefs.edit().putStringSet("mediaKeys", value).apply() }
+
     init {
         load()
     }

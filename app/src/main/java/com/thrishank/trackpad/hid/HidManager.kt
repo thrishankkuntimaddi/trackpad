@@ -20,7 +20,7 @@ import java.util.concurrent.Executors
 import kotlin.math.roundToInt
 
 /**
- * Registers this tablet as a Bluetooth HID mouse+keyboard and streams reports to the
+ * Registers this phone/tablet as a Bluetooth HID mouse+keyboard and streams reports to the
  * connected host (e.g. a Mac). All report sending happens on a dedicated thread with
  * motion coalescing, so the Bluetooth link never builds up a laggy queue.
  */
@@ -44,6 +44,8 @@ object HidManager : TrackpadOutput, com.thrishank.trackpad.ui.KeyboardOutput {
     private const val PREFS = "hid"
     private const val KEY_LAST_HOST = "last_host"
     private const val MIN_REPORT_INTERVAL_MS = 8L
+    private const val BOOT_ID_KEYBOARD = 1
+    private const val BOOT_ID_MOUSE = 2
 
     private val main = Handler(Looper.getMainLooper())
     // High priority so reports never wait behind UI/GC work.
@@ -58,6 +60,12 @@ object HidManager : TrackpadOutput, com.thrishank.trackpad.ui.KeyboardOutput {
     private var proxyRequested = false
     @Volatile private var registered = false
     @Volatile private var registering = false
+    /**
+     * True when the host asked for the HID boot protocol (BIOS, some TVs/consoles). Boot hosts
+     * ignore our report descriptor and only understand fixed reports: keyboard = ID 1 (8 bytes),
+     * mouse = ID 2 (buttons, 8-bit X, 8-bit Y). Android doesn't convert, so we do.
+     */
+    @Volatile private var bootMode = false
 
     @Volatile var host: BluetoothDevice? = null
         private set
@@ -99,7 +107,7 @@ object HidManager : TrackpadOutput, com.thrishank.trackpad.ui.KeyboardOutput {
         val a = context.getSystemService(BluetoothManager::class.java)?.adapter
         adapter = a
         if (a == null) {
-            setState(State.OFF, "This tablet has no Bluetooth")
+            setState(State.OFF, "This device has no Bluetooth")
             return
         }
         if (!a.isEnabled) {
@@ -117,7 +125,7 @@ object HidManager : TrackpadOutput, com.thrishank.trackpad.ui.KeyboardOutput {
         val ok = a.getProfileProxy(appContext, profileListener, BluetoothProfile.HID_DEVICE)
         if (!ok) {
             proxyRequested = false
-            setState(State.OFF, "This tablet doesn't support the Bluetooth HID Device profile")
+            setState(State.OFF, "This device doesn't support the Bluetooth HID Device profile")
         }
     }
 
@@ -250,6 +258,7 @@ object HidManager : TrackpadOutput, com.thrishank.trackpad.ui.KeyboardOutput {
             Log.i(TAG, "connection ${device.address} -> $st")
             when (st) {
                 BluetoothProfile.STATE_CONNECTED -> {
+                    bootMode = false
                     host = device
                     saveLastHost(device)
                     tx.post { resetReports() }
@@ -265,13 +274,22 @@ object HidManager : TrackpadOutput, com.thrishank.trackpad.ui.KeyboardOutput {
         }
 
         override fun onGetReport(device: BluetoothDevice, type: Byte, id: Byte, bufferSize: Int) {
-            val size = if (id.toInt() == HidDescriptor.ID_KEYBOARD) {
-                HidDescriptor.KEYBOARD_REPORT_SIZE
-            } else HidDescriptor.MOUSE_REPORT_SIZE
+            val size = if (bootMode) {
+                if (id.toInt() == BOOT_ID_MOUSE) 3 else HidDescriptor.KEYBOARD_REPORT_SIZE
+            } else when (id.toInt()) {
+                HidDescriptor.ID_KEYBOARD -> HidDescriptor.KEYBOARD_REPORT_SIZE
+                HidDescriptor.ID_CONSUMER -> HidDescriptor.CONSUMER_REPORT_SIZE
+                else -> HidDescriptor.MOUSE_REPORT_SIZE
+            }
             try {
                 hid?.replyReport(device, type, id, ByteArray(size))
             } catch (_: SecurityException) {
             }
+        }
+
+        override fun onSetProtocol(device: BluetoothDevice, protocol: Byte) {
+            Log.i(TAG, "setProtocol $protocol")
+            bootMode = protocol == BluetoothHidDevice.PROTOCOL_BOOT_MODE
         }
 
         override fun onSetReport(device: BluetoothDevice, type: Byte, id: Byte, data: ByteArray) {
@@ -339,12 +357,23 @@ object HidManager : TrackpadOutput, com.thrishank.trackpad.ui.KeyboardOutput {
     }
 
     private fun sendMouse(force: Boolean) {
-        val x = accX.roundToInt().coerceIn(-32767, 32767)
-        val y = accY.roundToInt().coerceIn(-32767, 32767)
-        val w = accWheel.toInt().coerceIn(-127, 127)
-        val p = accPan.toInt().coerceIn(-127, 127)
+        val boot = bootMode
+        val limit = if (boot) 127 else 32767
+        val x = accX.roundToInt().coerceIn(-limit, limit)
+        val y = accY.roundToInt().coerceIn(-limit, limit)
+        // Boot mice have no wheel; drop scroll instead of letting it pile up.
+        val w = if (boot) 0 else accWheel.toInt().coerceIn(-127, 127)
+        val p = if (boot) 0 else accPan.toInt().coerceIn(-127, 127)
+        if (boot) { accWheel = 0f; accPan = 0f }
         accX -= x; accY -= y; accWheel -= w; accPan -= p
         if (!force && x == 0 && y == 0 && w == 0 && p == 0) return
+
+        if (boot) {
+            lastSend = SystemClock.uptimeMillis()
+            send(BOOT_ID_MOUSE, byteArrayOf((buttons and 0x07).toByte(), x.toByte(), y.toByte()))
+            if (accX.toInt() != 0 || accY.toInt() != 0) scheduleFlush()
+            return
+        }
 
         val r = ByteArray(HidDescriptor.MOUSE_REPORT_SIZE)
         r[0] = buttons.toByte()
@@ -354,8 +383,10 @@ object HidManager : TrackpadOutput, com.thrishank.trackpad.ui.KeyboardOutput {
         r[4] = ((y shr 8) and 0xFF).toByte()
         r[5] = w.toByte()
         r[6] = p.toByte()
-        send(HidDescriptor.ID_MOUSE, r)
+        // Pace from when the send starts: sendReport is a blocking IPC that takes ~4-5 ms on
+        // Android 13, and counting the interval after it returned dropped us to ~77 reports/s.
         lastSend = SystemClock.uptimeMillis()
+        send(HidDescriptor.ID_MOUSE, r)
         // Anything left over (e.g. clamped values) goes out on the next frame.
         if (accX.toInt() != 0 || accY.toInt() != 0 || accWheel.toInt() != 0 || accPan.toInt() != 0) {
             scheduleFlush()
@@ -371,6 +402,18 @@ object HidManager : TrackpadOutput, com.thrishank.trackpad.ui.KeyboardOutput {
         }
     }
 
+    override fun consumerTap(usage: Int) {
+        consumerKey(usage)
+        consumerKey(0)
+    }
+
+    override fun consumerKey(usage: Int) {
+        tx.post {
+            if (bootMode) return@post // boot protocol has no media keys
+            send(HidDescriptor.ID_CONSUMER, byteArrayOf((usage and 0xFF).toByte(), ((usage shr 8) and 0xFF).toByte()))
+        }
+    }
+
     private fun sendKeyboard(modifiers: Int, key: Int) {
         sendKeyboardReport(modifiers or typingModifiers, if (key != 0) intArrayOf(key) else typingKeys)
     }
@@ -379,16 +422,39 @@ object HidManager : TrackpadOutput, com.thrishank.trackpad.ui.KeyboardOutput {
         val r = ByteArray(HidDescriptor.KEYBOARD_REPORT_SIZE)
         r[0] = modifiers.toByte()
         for (i in 0 until minOf(6, keys.size)) r[2 + i] = keys[i].toByte()
-        send(HidDescriptor.ID_KEYBOARD, r)
+        // Same 8-byte layout in both protocols; only the ID differs.
+        send(if (bootMode) BOOT_ID_KEYBOARD else HidDescriptor.ID_KEYBOARD, r)
     }
 
     private fun send(id: Int, report: ByteArray) {
         val h = hid ?: return
         val d = host ?: return
+        val t0 = SystemClock.elapsedRealtimeNanos()
         try {
             h.sendReport(d, id, report)
         } catch (e: SecurityException) {
             Log.w(TAG, "sendReport", e)
+        }
+        if (com.thrishank.trackpad.BuildConfig.DEBUG) recordStat(t0)
+    }
+
+    // Debug-only latency stats, logged once a second while reports flow.
+    private var statStart = 0L
+    private var statCount = 0
+    private var statSumUs = 0L
+    private var statMaxUs = 0L
+    private var statSlow = 0
+
+    private fun recordStat(t0: Long) {
+        val now = SystemClock.elapsedRealtimeNanos()
+        val us = (now - t0) / 1000
+        if (statCount == 0) statStart = now
+        statCount++; statSumUs += us
+        if (us > statMaxUs) statMaxUs = us
+        if (us > 4000) statSlow++
+        if (now - statStart >= 1_000_000_000L) {
+            Log.i(TAG, "tx stats: ${statCount} reports/s, avg ${statSumUs / statCount}us, max ${statMaxUs}us, >4ms: $statSlow")
+            statCount = 0; statSumUs = 0; statMaxUs = 0; statSlow = 0
         }
     }
 }
