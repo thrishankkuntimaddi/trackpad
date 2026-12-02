@@ -26,6 +26,24 @@ Bluetooth mouse + keyboard, so **you don't install anything on the Mac**.
 | 4-finger swipe down | Show Desktop (F11) |
 | 4-finger swipe up | Spotlight (⌘ Space) |
 
+### Both hands
+| Gesture | What happens on the Mac |
+|---|---|
+| Rest one finger still (~½ s), then move a finger of the other hand | Drag (the resting finger "holds the click"; lift it to drop) |
+| Rest one finger, tap with the other hand | Click |
+| One finger from each hand moving apart / together | Zoom in / out (works even if only one hand moves) |
+| 5+ fingers spread out | Show Desktop |
+| 5+ fingers pinch together | Apps (Spotlight's app view) |
+
+### Keyboard
+**4-finger tap** (all four fingers touch and lift together) shows a full Mac-layout keyboard. A smaller trackpad
+stays above it, and another 4-finger tap there hides the keyboard. The **Keyboard / Trackpad** button in the top
+bar does the same.
+- Keys press when your finger touches and release when it lifts, so holding a key auto-repeats on the Mac, and chords
+  work (hold ⌘ with one finger, tap C with another).
+- Tap a modifier (⇧ ⌃ ⌥ ⌘) on its own and it applies to the next key (it turns blue).
+- Includes esc, F1–F12, arrows, caps lock, tab, delete and return.
+
 **Three-finger drag** (Settings): when it is on, 3 fingers drag windows and selections the way the macOS
 accessibility option does, and each swipe gesture moves up one finger (the 3-finger swipes need 4 fingers,
 the 4-finger swipes need 5).
@@ -68,6 +86,13 @@ switch apps. Tap **Stop** on the notification to shut the trackpad down.
   Keyboard Shortcuts → Mission Control**. The ⌃←/⌃→/⌃↑/⌃↓ shortcuts must be enabled.
 - If Show Desktop doesn't work, enable F11 under the same Mission Control shortcuts.
 - If scrolling goes the wrong way, use **Invert vertical / horizontal scroll** in the app settings.
+
+## Xiaomi / MIUI / HyperOS tablets
+MIUI's own **3-finger gestures** (swipe down for a screenshot, swipe sideways for split screen) take over any touch
+with 3 or more fingers, so the app's 3- and 4-finger gestures get cancelled. Turn them off in
+**Settings → Additional settings → Gesture shortcuts**, or over USB:
+`adb shell settings put system enable_three_gesture 0`.
+When the system does take a gesture, the app shows "Blocked by tablet system gesture".
 
 ## Limitations
 - A Bluetooth device can only send mouse and keyboard events to macOS. The Mac won't accept the raw multitouch data
