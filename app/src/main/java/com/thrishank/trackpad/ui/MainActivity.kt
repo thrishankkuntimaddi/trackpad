@@ -1,0 +1,224 @@
+package com.thrishank.trackpad.ui
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.app.AlertDialog
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
+import android.os.Bundle
+import android.view.View
+import android.view.WindowInsets
+import android.view.WindowInsetsController
+import android.view.WindowManager
+import android.widget.Button
+import android.widget.CompoundButton
+import android.widget.SeekBar
+import android.widget.TextView
+import com.thrishank.trackpad.R
+import com.thrishank.trackpad.hid.HidManager
+import com.thrishank.trackpad.hid.safeName
+
+@SuppressLint("MissingPermission")
+class MainActivity : Activity() {
+
+    private lateinit var settings: Settings
+    private lateinit var statusText: TextView
+    private lateinit var statusDot: View
+    private lateinit var connectButton: Button
+
+    private val hidListener = HidManager.Listener { state, _, message ->
+        statusText.text = message
+        val color = when (state) {
+            HidManager.State.CONNECTED -> 0xFF34C759.toInt()
+            HidManager.State.CONNECTING, HidManager.State.STARTING -> 0xFFFFCC00.toInt()
+            HidManager.State.READY -> 0xFF0A84FF.toInt()
+            HidManager.State.OFF -> 0xFFFF453A.toInt()
+        }
+        (statusDot.background as GradientDrawable).setColor(color)
+        connectButton.text = getString(
+            if (state == HidManager.State.CONNECTED) R.string.disconnect else R.string.connect,
+        )
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_main)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+
+        settings = Settings(this)
+        statusText = findViewById(R.id.statusText)
+        statusDot = findViewById(R.id.statusDot)
+        connectButton = findViewById(R.id.btnConnect)
+
+        findViewById<TrackpadView>(R.id.trackpad).attach(HidManager, settings)
+        findViewById<Button>(R.id.btnPair).setOnClickListener { pairNew() }
+        connectButton.setOnClickListener {
+            if (HidManager.state == HidManager.State.CONNECTED) HidManager.disconnect() else chooseHost()
+        }
+        findViewById<Button>(R.id.btnSettings).setOnClickListener { showSettings() }
+
+        statusDot.background = GradientDrawable().apply { shape = GradientDrawable.OVAL }
+        HidManager.addListener(hidListener)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        hideSystemBars()
+        ensureBluetoothAndStart()
+    }
+
+    override fun onDestroy() {
+        HidManager.removeListener(hidListener)
+        if (isFinishing) HidManager.stop()
+        super.onDestroy()
+    }
+
+    // ------------------------------------------------------------------ permissions / startup
+
+    private fun missingPermissions(): Array<String> {
+        if (Build.VERSION.SDK_INT < 31) return emptyArray()
+        return arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_ADVERTISE)
+            .filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+            .toTypedArray()
+    }
+
+    private fun ensureBluetoothAndStart() {
+        val missing = missingPermissions()
+        if (missing.isNotEmpty()) {
+            requestPermissions(missing, REQ_PERMS)
+            return
+        }
+        val adapter = getSystemService(android.bluetooth.BluetoothManager::class.java)?.adapter
+        if (adapter != null && !adapter.isEnabled) {
+            startActivity(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
+            return
+        }
+        HidManager.start(this)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQ_PERMS) return
+        if (grantResults.all { it == PackageManager.PERMISSION_GRANTED }) {
+            ensureBluetoothAndStart()
+        } else {
+            statusText.text = getString(R.string.perm_denied)
+        }
+    }
+
+    // ------------------------------------------------------------------ connection UI
+
+    private fun pairNew() {
+        if (missingPermissions().isNotEmpty()) return ensureBluetoothAndStart()
+        startActivity(
+            Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE)
+                .putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 120),
+        )
+        val name = try {
+            getSystemService(android.bluetooth.BluetoothManager::class.java)?.adapter?.name
+        } catch (_: SecurityException) {
+            null
+        } ?: "this tablet"
+        AlertDialog.Builder(this)
+            .setTitle(R.string.pair_title)
+            .setMessage(getString(R.string.pair_steps, name))
+            .setPositiveButton(android.R.string.ok, null)
+            .show()
+    }
+
+    private fun chooseHost() {
+        val devices = HidManager.bondedDevices()
+        if (devices.isEmpty()) {
+            AlertDialog.Builder(this)
+                .setTitle(R.string.no_hosts_title)
+                .setMessage(R.string.no_hosts_msg)
+                .setPositiveButton(R.string.pair_new) { _, _ -> pairNew() }
+                .setNegativeButton(android.R.string.cancel, null)
+                .show()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.choose_host)
+            .setItems(devices.map { it.label() }.toTypedArray()) { _, i -> HidManager.connect(devices[i]) }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun BluetoothDevice.label(): String = "${safeName()}  ($address)"
+
+    // ------------------------------------------------------------------ settings
+
+    private fun showSettings() {
+        val view = layoutInflater.inflate(R.layout.dialog_settings, null)
+
+        fun slider(id: Int, valueId: Int, key: String, current: Float) {
+            val bar = view.findViewById<SeekBar>(id)
+            val value = view.findViewById<TextView>(valueId)
+            // 0..100 maps to 0.25x .. 3.0x
+            bar.progress = ((current - 0.25f) / 2.75f * 100).toInt().coerceIn(0, 100)
+            value.text = "%.2f×".format(current)
+            bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar, p: Int, fromUser: Boolean) {
+                    val v = 0.25f + p / 100f * 2.75f
+                    value.text = "%.2f×".format(v)
+                    if (fromUser) settings.setFloat(key, v)
+                }
+
+                override fun onStartTrackingTouch(sb: SeekBar) = Unit
+                override fun onStopTrackingTouch(sb: SeekBar) = Unit
+            })
+        }
+        slider(R.id.pointerSpeed, R.id.pointerSpeedValue, "pointerSpeed", settings.config.pointerSpeed)
+        slider(R.id.scrollSpeed, R.id.scrollSpeedValue, "scrollSpeed", settings.config.scrollSpeed)
+
+        mapOf(
+            R.id.swTapToClick to "tapToClick",
+            R.id.swTapToDrag to "tapToDrag",
+            R.id.swThreeFingerDrag to "threeFingerDrag",
+            R.id.swInvertScroll to "invertScroll",
+            R.id.swInvertHorizontal to "invertHorizontalScroll",
+            R.id.swMomentum to "momentumScroll",
+            R.id.swHaptics to "haptics",
+            R.id.swShowTouches to "showTouches",
+        ).forEach { (id, key) ->
+            view.findViewById<CompoundButton>(id).apply {
+                isChecked = settings.getBoolean(key)
+                setOnCheckedChangeListener { _, checked -> settings.setBoolean(key, checked) }
+            }
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle(R.string.settings)
+            .setView(view)
+            .setPositiveButton(R.string.done, null)
+            .setOnDismissListener { hideSystemBars() }
+            .show()
+    }
+
+    // ------------------------------------------------------------------ full screen
+
+    @Suppress("DEPRECATION")
+    private fun hideSystemBars() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            window.insetsController?.let {
+                it.hide(WindowInsets.Type.systemBars())
+                it.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            }
+        } else {
+            window.decorView.systemUiVisibility = (
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_FULLSCREEN or
+                    View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                    View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                )
+        }
+    }
+
+    private companion object {
+        const val REQ_PERMS = 1
+    }
+}

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Trackpad</string>
+    <string name="connect">Connect</string>
+    <string name="disconnect">Disconnect</string>
+    <string name="pair_new">Pair new</string>
+    <string name="settings">Settings</string>
+    <string name="done">Done</string>
+    <string name="choose_host">Connect to computer</string>
+    <string name="no_hosts_title">No paired computers</string>
+    <string name="no_hosts_msg">Pair your Mac first: tap \"Pair new\" and connect from the Mac\'s Bluetooth settings.</string>
+    <string name="pair_title">Pair with your Mac</string>
+    <string name="pair_steps">1. Allow this tablet to be discoverable.\n\n2. On your Mac open System Settings → Bluetooth.\n\n3. Under \"Nearby Devices\", click Connect next to \"%1$s\".\n\n4. Confirm the pairing code on both screens.\n\nIf the Mac was already paired with this tablet before, remove it on both sides first (\"Forget This Device\") so the Mac sees it as a trackpad.</string>
+    <string name="perm_denied">Bluetooth permission is required. Grant it in Settings → Apps → Trackpad.</string>
+    <string name="pointer_speed">Pointer speed</string>
+    <string name="scroll_speed">Scroll speed</string>
+    <string name="tap_to_click">Tap to click</string>
+    <string name="tap_to_drag">Tap, then drag to drag items</string>
+    <string name="three_finger_drag">Three-finger drag (swipes move to 4 fingers)</string>
+    <string name="invert_scroll">Invert vertical scroll</string>
+    <string name="invert_horizontal">Invert horizontal scroll</string>
+    <string name="momentum">Momentum (inertial) scrolling</string>
+    <string name="haptics">Haptic feedback</string>
+    <string name="show_touches">Show finger glow</string>
+</resources>
