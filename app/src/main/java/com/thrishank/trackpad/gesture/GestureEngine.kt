@@ -47,6 +47,7 @@ object Mods {
 /** HID keyboard usage codes (page 0x07) used by gestures. */
 object Keys {
     const val TAB = 0x2B
+    const val ONE = 0x1E
     const val SPACE = 0x2C
     const val MINUS = 0x2D
     const val EQUAL = 0x2E
@@ -91,8 +92,18 @@ class GestureEngine(
     /** Physical screen pixels per inch; used to make [TrackpadConfig.pointerDpi] real DPI. */
     private val pixelsPerInch: Float = density * 160f,
     private val listener: GestureListener = GestureListener { _, _ -> },
+    /** Called on a 4-finger tap (used to show / hide the on-screen keyboard). */
+    private val onFourFingerTap: () -> Unit = {},
 ) {
-    private enum class Mode { NONE, MOVE, DRAG, SCROLL, PINCH, NAV_DONE, APP_SWITCH, MULTI_DRAG, LIFTING }
+    private enum class Mode {
+        NONE, MOVE, DRAG, SCROLL, PINCH, NAV_DONE, APP_SWITCH, MULTI_DRAG, LIFTING,
+
+        /** One finger is resting (held still); a second finger has landed. */
+        REST_PENDING,
+
+        /** Resting finger holds the left button while other fingers move the pointer. */
+        REST_DRAG,
+    }
     private enum class Axis { FREE, VERTICAL, HORIZONTAL }
 
     private class Pt(var x: Float, var y: Float)
@@ -111,6 +122,11 @@ class GestureEngine(
     private var baseSpread = 0f
     private var lastZoomSpread = 0f
     private var appSwitchAcc = 0f
+
+    // Resting finger for "hold-click with one hand, move with the other"
+    private var restId = -1
+    private var restX = 0f
+    private var restY = 0f
 
     private var scrollAxis = Axis.FREE
     private var velV = 0f // wheel ticks per ms
@@ -153,12 +169,27 @@ class GestureEngine(
         val dx = if (common > 0) sumDx / common else 0f
         val dy = if (common > 0) sumDy / common else 0f
 
-        removed.forEach { last.remove(it); start.remove(it) }
+        // Same, but excluding the resting finger (for hold + drag).
+        var oDx = 0f
+        var oDy = 0f
+        var oCount = 0
+        for (t in touches) {
+            if (t.id == restId) continue
+            val p = last[t.id] ?: continue
+            oDx += t.x - p.x
+            oDy += t.y - p.y
+            oCount++
+        }
+        if (oCount > 0) { oDx /= oCount; oDy /= oCount }
+        val previousCount = last.size
+
+        removed.forEach { last.remove(it); start.remove(it); order.remove(it) }
         for (t in touches) {
             val p = last[t.id]
             if (p == null) {
                 last[t.id] = Pt(t.x, t.y)
                 start[t.id] = Pt(t.x, t.y)
+                order.add(t.id)
             } else {
                 p.x = t.x; p.y = t.y
             }
@@ -167,7 +198,7 @@ class GestureEngine(
         if (n > maxFingers) maxFingers = n
 
         if (added.isNotEmpty() || removed.isNotEmpty()) {
-            onFingerCountChanged(increased = added.isNotEmpty(), time = time)
+            onFingerCountChanged(added.isNotEmpty(), removed, previousCount, touches, time)
             resetBase(touches)
             return
         }
@@ -178,8 +209,30 @@ class GestureEngine(
             Mode.SCROLL -> scroll(dx, dy, time)
             Mode.PINCH -> pinch(touches)
             Mode.APP_SWITCH -> appSwitch(dx)
+            Mode.REST_PENDING -> restPending(touches)
+            Mode.REST_DRAG -> pointer(oDx, oDy)
             Mode.NAV_DONE, Mode.LIFTING -> Unit
         }
+    }
+
+    /**
+     * The OS took the touch stream away (e.g. a system 3-finger screenshot gesture).
+     * Abort cleanly: never treat this as a tap, and release anything held down.
+     */
+    fun cancel() {
+        if (!active) return
+        when (mode) {
+            Mode.DRAG, Mode.MULTI_DRAG, Mode.REST_DRAG -> out.buttonUp(Buttons.LEFT)
+            Mode.APP_SWITCH -> out.releaseModifiers()
+            else -> Unit
+        }
+        flushCandidate()
+        if (maxFingers >= 3) listener.onGesture("Blocked by tablet system gesture", false)
+        lastTapUp = -1
+        active = false
+        mode = Mode.NONE
+        start.clear()
+        last.clear()
     }
 
     // ---------------------------------------------------------------- lifecycle
@@ -190,6 +243,8 @@ class GestureEngine(
         maxFingers = 0
         mode = Mode.NONE
         everMoved = false
+        restId = -1
+        order.clear()
         stopMomentum()
         tapDragCandidate = false
         pendingClick?.let {
@@ -202,7 +257,7 @@ class GestureEngine(
     private fun end(time: Long) {
         val duration = time - downTime
         when (mode) {
-            Mode.DRAG, Mode.MULTI_DRAG -> out.buttonUp(Buttons.LEFT)
+            Mode.DRAG, Mode.MULTI_DRAG, Mode.REST_DRAG -> out.buttonUp(Buttons.LEFT)
             Mode.APP_SWITCH -> out.releaseModifiers()
             Mode.SCROLL -> startMomentum(time)
             else -> Unit
@@ -215,6 +270,7 @@ class GestureEngine(
                 1 -> oneFingerTap(time)
                 2 -> { flushCandidate(); out.click(Buttons.RIGHT); listener.onGesture("Right click", true); lastTapUp = -1 }
                 3 -> { flushCandidate(); out.click(Buttons.MIDDLE); listener.onGesture("Middle click", true); lastTapUp = -1 }
+                4 -> { flushCandidate(); lastTapUp = -1; onFourFingerTap() }
                 else -> flushCandidate()
             }
         } else {
@@ -224,11 +280,46 @@ class GestureEngine(
 
         active = false
         mode = Mode.NONE
+        restId = -1
         start.clear()
         last.clear()
     }
 
-    private fun onFingerCountChanged(increased: Boolean, time: Long) {
+    private fun onFingerCountChanged(
+        increased: Boolean,
+        removed: List<Int>,
+        previousCount: Int,
+        touches: List<Touch>,
+        time: Long,
+    ) {
+        if (mode == Mode.REST_PENDING || mode == Mode.REST_DRAG) {
+            if (restId in removed) {
+                // Resting finger lifted: drop whatever was being dragged.
+                if (mode == Mode.REST_DRAG) out.buttonUp(Buttons.LEFT)
+                restId = -1
+                everMoved = true
+                mode = Mode.MOVE
+            } else if (!increased && mode == Mode.REST_PENDING) {
+                // The other hand tapped while one finger rests: that's a click.
+                out.click(Buttons.LEFT)
+                listener.onGesture("Click", true)
+            }
+            return
+        }
+        if (increased && mode == Mode.NONE && !everMoved && previousCount == 1 &&
+            touches.size == 2 && time - downTime >= REST_HOLD_MS
+        ) {
+            // First finger was held still long enough: it becomes a resting "click" finger.
+            val rest = touches.firstOrNull { isOlder(it.id) }
+            if (rest != null) {
+                flushCandidate()
+                restId = rest.id
+                restX = rest.x
+                restY = rest.y
+                mode = Mode.REST_PENDING
+                return
+            }
+        }
         if (increased) {
             mode = when (mode) {
                 Mode.MOVE, Mode.SCROLL -> Mode.NONE // allow e.g. 1 → 2 fingers to become a scroll
@@ -240,6 +331,31 @@ class GestureEngine(
                 Mode.PINCH, Mode.NAV_DONE -> Mode.LIFTING
                 else -> mode
             }
+        }
+    }
+
+    private val order = LinkedHashSet<Int>()
+
+    /** True if [id] is the earliest finger still down. */
+    private fun isOlder(id: Int) = order.firstOrNull { it in last } == id
+
+    private fun restPending(touches: List<Touch>) {
+        val rest = touches.firstOrNull { it.id == restId } ?: return
+        if (hypot(rest.x - restX, rest.y - restY) > slop) {
+            // The "resting" finger moved too: treat as a normal 2-finger gesture.
+            restId = -1
+            mode = Mode.NONE
+            resetBase(touches)
+            return
+        }
+        val othersMoved = touches.any { t ->
+            t.id != restId && start[t.id]?.let { hypot(t.x - it.x, t.y - it.y) > slop } == true
+        }
+        if (othersMoved) {
+            everMoved = true
+            mode = Mode.REST_DRAG
+            out.buttonDown(Buttons.LEFT)
+            listener.onGesture("Hold + drag", true)
         }
     }
 
@@ -282,7 +398,8 @@ class GestureEngine(
 
             n == 2 -> {
                 val s = spread(touches, cx, cy)
-                val ds = abs(s - baseSpread)
+                // Change in distance between the two fingers (works even if only one hand moves).
+                val ds = abs(s - baseSpread) * 2f
                 val isPinch = ds > slop * PINCH_SLOP_FACTOR && ds > moved * 1.2f
                 if (isPinch || moved > slop) {
                     everMoved = true
@@ -315,11 +432,29 @@ class GestureEngine(
                 pointer(mx, my)
             }
 
-            else -> if (moved > swipeDistance) {
-                everMoved = true
-                flushCandidate()
-                val level = if (config.threeFingerDrag) n - 1 else n
-                swipe(level, mx, my)
+            else -> {
+                val s = spread(touches, cx, cy)
+                val ratio = if (baseSpread > 0f) s / baseSpread else 1f
+                if (n >= 5 && (ratio > HAND_SPREAD_RATIO || ratio < 1f / HAND_SPREAD_RATIO) &&
+                    abs(s - baseSpread) > slop * 2
+                ) {
+                    everMoved = true
+                    flushCandidate()
+                    mode = Mode.NAV_DONE
+                    if (ratio > 1f) {
+                        out.key(0, Keys.F11)
+                        listener.onGesture("Show Desktop", true)
+                    } else {
+                        out.key(Mods.CMD, Keys.SPACE)
+                        scheduler.postDelayed(APPS_VIEW_DELAY_MS) { out.key(Mods.CMD, Keys.ONE) }
+                        listener.onGesture("Apps", true)
+                    }
+                } else if (moved > swipeDistance) {
+                    everMoved = true
+                    flushCandidate()
+                    val level = if (config.threeFingerDrag) n - 1 else n
+                    swipe(level, mx, my)
+                }
             }
         }
     }
@@ -496,6 +631,9 @@ class GestureEngine(
         const val AXIS_LOCK_RATIO = 2f
         const val ZOOM_STEP = 1.25f
 
+        const val REST_HOLD_MS = 350L
+        const val HAND_SPREAD_RATIO = 1.3f
+        const val APPS_VIEW_DELAY_MS = 250L
         const val TAP_TIMEOUT_MS = 250L
         const val MULTI_TAP_TIMEOUT_MS = 300L
         const val TAP_DRAG_WINDOW_MS = 180L

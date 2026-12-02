@@ -13,8 +13,8 @@ android {
         applicationId = "com.thrishank.trackpad"
         minSdk = 28 // BluetoothHidDevice API (Android 9+)
         targetSdk = 36
-        versionCode = 3
-        versionName = "1.2"
+        versionCode = 4
+        versionName = "1.3"
     }
 
     buildTypes {

@@ -32,6 +32,17 @@ class MainActivity : Activity() {
     private lateinit var statusDot: View
     private lateinit var connectButton: Button
     private var askedNotifications = false
+    private lateinit var trackpad: TrackpadView
+    private lateinit var keyboard: KeyboardView
+    private lateinit var keyboardButton: Button
+
+    private fun setKeyboardVisible(visible: Boolean) {
+        if (!visible) keyboard.releaseAll()
+        keyboard.haptics = settings.haptics
+        keyboard.visibility = if (visible) View.VISIBLE else View.GONE
+        trackpad.compact = visible
+        keyboardButton.text = getString(if (visible) R.string.trackpad else R.string.keyboard)
+    }
 
     private val hidListener = HidManager.Listener { state, _, message ->
         statusText.text = message
@@ -57,7 +68,13 @@ class MainActivity : Activity() {
         statusDot = findViewById(R.id.statusDot)
         connectButton = findViewById(R.id.btnConnect)
 
-        findViewById<TrackpadView>(R.id.trackpad).attach(HidManager, settings)
+        trackpad = findViewById(R.id.trackpad)
+        keyboard = findViewById(R.id.keyboard)
+        keyboardButton = findViewById(R.id.btnKeyboard)
+        trackpad.attach(HidManager, settings)
+        trackpad.onToggleKeyboard = { setKeyboardVisible(keyboard.visibility != View.VISIBLE) }
+        keyboard.output = HidManager
+        keyboardButton.setOnClickListener { setKeyboardVisible(keyboard.visibility != View.VISIBLE) }
         findViewById<Button>(R.id.btnPair).setOnClickListener { pairNew() }
         connectButton.setOnClickListener {
             if (HidManager.state == HidManager.State.CONNECTED) HidManager.disconnect() else chooseHost()

@@ -46,6 +46,13 @@
             android:text="@string/connect" />
 
         <Button
+            android:id="@+id/btnKeyboard"
+            style="@style/TopButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/keyboard" />
+
+        <Button
             android:id="@+id/btnSettings"
             style="@style/TopButton"
             android:layout_width="wrap_content"
@@ -59,4 +66,10 @@
         android:layout_height="0dp"
         android:layout_margin="16dp"
         android:layout_weight="1" />
+
+    <com.thrishank.trackpad.ui.KeyboardView
+        android:id="@+id/keyboard"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:visibility="gone" />
 </LinearLayout>

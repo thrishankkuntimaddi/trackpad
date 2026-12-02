@@ -66,9 +66,20 @@ class TrackpadView @JvmOverloads constructor(
         }
     }
 
+    /** Invoked on a 4-finger tap. */
+    var onToggleKeyboard: (() -> Unit)? = null
+
+    /** Smaller hint text when sharing the screen with the keyboard. */
+    var compact = false
+        set(value) { field = value; invalidate() }
+
     fun attach(output: TrackpadOutput, settings: Settings) {
         this.settings = settings
-        engine = GestureEngine(output, settings.config, density, scheduler, physicalPpi()) { text, haptic ->
+        engine = GestureEngine(
+            output, settings.config, density, scheduler, physicalPpi(),
+            onFourFingerTap = { onToggleKeyboard?.invoke() },
+            listener = { text, haptic ->
+            android.util.Log.i("TrackpadGesture", "GESTURE: $text")
             label = text
             labelTime = SystemClock.uptimeMillis()
             if (haptic && settings.haptics) {
@@ -78,7 +89,8 @@ class TrackpadView @JvmOverloads constructor(
                 )
             }
             invalidate()
-        }
+            },
+        )
     }
 
     /** Real screen pixels per inch (Pad 5: ~276). Falls back to the density bucket if the panel reports nonsense. */
@@ -94,6 +106,13 @@ class TrackpadView @JvmOverloads constructor(
             MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_UP -> event.actionIndex
             else -> -1
         }
+        if (action != MotionEvent.ACTION_MOVE) {
+            android.util.Log.i(
+                "TrackpadGesture",
+                "touch ${MotionEvent.actionToString(action)} fingers=${event.pointerCount}" +
+                    (if (action == MotionEvent.ACTION_CANCEL) "  <-- CANCELLED by system" else ""),
+            )
+        }
         touches.clear()
         if (action != MotionEvent.ACTION_CANCEL) {
             for (i in 0 until event.pointerCount) {
@@ -101,7 +120,7 @@ class TrackpadView @JvmOverloads constructor(
                 touches.add(Touch(event.getPointerId(i), event.getX(i), event.getY(i)))
             }
         }
-        engine?.update(touches, event.eventTime)
+        if (action == MotionEvent.ACTION_CANCEL) engine?.cancel() else engine?.update(touches, event.eventTime)
         invalidate()
         return true
     }
@@ -131,9 +150,14 @@ class TrackpadView @JvmOverloads constructor(
 
         if (touches.isEmpty() && label.isEmpty()) {
             val cy = height / 2f
-            canvas.drawText("1 finger: move · tap: click · tap-tap-drag: drag", width / 2f, cy - 24 * density, hintPaint)
-            canvas.drawText("2 fingers: scroll · pinch: zoom · tap: right click", width / 2f, cy, hintPaint)
-            canvas.drawText("3 fingers: Mission Control / desktops · 4 fingers: app switcher", width / 2f, cy + 24 * density, hintPaint)
+            if (compact) {
+                canvas.drawText("Trackpad  ·  4-finger tap: hide keyboard", width / 2f, cy, hintPaint)
+            } else {
+                canvas.drawText("1 finger: move · tap: click · tap-tap-drag: drag", width / 2f, cy - 36 * density, hintPaint)
+                canvas.drawText("2 fingers: scroll · pinch: zoom · tap: right click", width / 2f, cy - 12 * density, hintPaint)
+                canvas.drawText("3 fingers: Mission Control / desktops · 4 fingers: app switcher", width / 2f, cy + 12 * density, hintPaint)
+                canvas.drawText("4-finger tap: keyboard · rest a finger + move another: drag", width / 2f, cy + 36 * density, hintPaint)
+            }
         }
 
         if (settings?.showTouches != false) {

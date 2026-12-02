@@ -32,7 +32,7 @@ fun BluetoothDevice.safeName(): String = try {
 }
 
 @SuppressLint("MissingPermission")
-object HidManager : TrackpadOutput {
+object HidManager : TrackpadOutput, com.thrishank.trackpad.ui.KeyboardOutput {
 
     enum class State { OFF, STARTING, READY, CONNECTING, CONNECTED }
 
@@ -68,6 +68,8 @@ object HidManager : TrackpadOutput {
     // --- tx-thread-only state ---
     private var buttons = 0
     private var heldModifiers = 0
+    private var typingModifiers = 0
+    private var typingKeys = IntArray(0)
     private var accX = 0f
     private var accY = 0f
     private var accWheel = 0f
@@ -324,7 +326,7 @@ object HidManager : TrackpadOutput {
     // ------------------------------------------------------------------ report sending (tx thread)
 
     private fun resetReports() {
-        buttons = 0; heldModifiers = 0
+        buttons = 0; heldModifiers = 0; typingModifiers = 0; typingKeys = IntArray(0)
         accX = 0f; accY = 0f; accWheel = 0f; accPan = 0f
     }
 
@@ -359,10 +361,23 @@ object HidManager : TrackpadOutput {
         }
     }
 
+    override fun keyboardState(modifiers: Int, keys: IntArray) {
+        val k = keys.copyOf()
+        tx.post {
+            typingModifiers = modifiers
+            typingKeys = k
+            sendKeyboardReport(heldModifiers or modifiers, k)
+        }
+    }
+
     private fun sendKeyboard(modifiers: Int, key: Int) {
+        sendKeyboardReport(modifiers or typingModifiers, if (key != 0) intArrayOf(key) else typingKeys)
+    }
+
+    private fun sendKeyboardReport(modifiers: Int, keys: IntArray) {
         val r = ByteArray(HidDescriptor.KEYBOARD_REPORT_SIZE)
         r[0] = modifiers.toByte()
-        r[2] = key.toByte()
+        for (i in 0 until minOf(6, keys.size)) r[2 + i] = keys[i].toByte()
         send(HidDescriptor.ID_KEYBOARD, r)
     }
 
