@@ -279,6 +279,17 @@ class MainActivity : Activity() {
             }
         }
 
+        fun link(id: Int, url: Int) = view.findViewById<TextView>(id).setOnClickListener {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(getString(url))))
+            } catch (_: Exception) {
+            }
+        }
+        link(R.id.linkPrivacy, R.string.privacy_url)
+        link(R.id.linkTerms, R.string.terms_url)
+        view.findViewById<TextView>(R.id.versionText).text =
+            "Version ${com.thrishank.trackpad.BuildConfig.VERSION_NAME}"
+
         AlertDialog.Builder(this)
             .setTitle(R.string.settings)
             .setView(view)

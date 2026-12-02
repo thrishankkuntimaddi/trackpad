@@ -19,6 +19,10 @@
     <string name="system_gesture_title">Your tablet blocked that gesture</string>
     <string name="system_gesture_msg">%1$s\'s system uses 3-finger swipes itself (usually for screenshots or split screen), so it took the touch away from the trackpad.\n\nTurn those off to use 3- and 4-finger gestures:\n• Xiaomi / Redmi / POCO: Settings → Additional settings → Gesture shortcuts\n• OnePlus / OPPO / realme: Settings → Accessibility &amp; convenience → Gestures &amp; motions\n• Huawei / Honor: Settings → Accessibility features → Shortcuts &amp; gestures\n• Vivo: Settings → Shortcuts &amp; accessibility\n• Samsung: Settings → Advanced features → Motions and gestures</string>
     <string name="open_settings">Open Settings</string>
+    <string name="privacy_policy">Privacy Policy</string>
+    <string name="terms_of_service">Terms of Service</string>
+    <string name="privacy_url" translatable="false">https://thrishankkuntimaddi.github.io/trackpad/privacy.html</string>
+    <string name="terms_url" translatable="false">https://thrishankkuntimaddi.github.io/trackpad/terms.html</string>
     <string name="perm_denied">Bluetooth permission is required. Grant it in Settings → Apps → Trackpad.</string>
     <string name="pointer_speed">Pointer DPI</string>
     <string name="dpi_hint">Counts sent per inch your finger moves. Higher = faster cursor. macOS is tuned for ~400 DPI mice; 600 is a good start.</string>

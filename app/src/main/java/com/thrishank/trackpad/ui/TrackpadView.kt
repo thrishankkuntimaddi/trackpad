@@ -98,7 +98,7 @@ class TrackpadView @JvmOverloads constructor(
             output, settings.config, density, scheduler, physicalPpi(),
             onFourFingerTap = { onToggleKeyboard?.invoke() },
             listener = { text, haptic ->
-            android.util.Log.i("TrackpadGesture", "GESTURE: $text")
+            if (com.thrishank.trackpad.BuildConfig.DEBUG) android.util.Log.i("TrackpadGesture", "GESTURE: $text")
             if (text.startsWith("Blocked")) onSystemGestureBlocked?.invoke()
             label = text
             labelTime = SystemClock.uptimeMillis()
@@ -128,7 +128,7 @@ class TrackpadView @JvmOverloads constructor(
             MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_UP -> event.actionIndex
             else -> -1
         }
-        if (action != MotionEvent.ACTION_MOVE) {
+        if (com.thrishank.trackpad.BuildConfig.DEBUG && action != MotionEvent.ACTION_MOVE) {
             android.util.Log.i(
                 "TrackpadGesture",
                 "touch ${MotionEvent.actionToString(action)} fingers=${event.pointerCount}" +

@@ -141,3 +141,9 @@ app/src/main/java/com/thrishank/trackpad/
   ui/MainActivity.kt         status bar, pairing, connect, settings
 ```
 Run the tests with `./gradlew testDebugUnitTest`.
+
+## Privacy, terms and Google Play
+- [Privacy Policy](https://thrishankkuntimaddi.github.io/trackpad/privacy.html): the app has no internet permission
+  and collects no data.
+- [Terms of Service](https://thrishankkuntimaddi.github.io/trackpad/terms.html)
+- Publishing to Google Play: see [PLAY_STORE.md](PLAY_STORE.md). Listing text and graphics are in [`store/`](store/).
